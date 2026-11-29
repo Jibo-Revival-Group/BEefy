@@ -1,3 +1,5 @@
+> **Historical note:** this is a planning document inherited from the OpenJibo codebase BEefy started from. Its plans for accounts, paid tiers, billing or other hosting do not describe 5x1's hosted service, which is free forever with no account, no paid tier and no billing. For how 5x1 works today see the [README](../README.md) and [5x1.com](https://www.5x1.com).
+
 # Release `1.0.20` Plan
 
 ## Purpose

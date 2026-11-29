@@ -22,7 +22,7 @@ Set `BEEFYER_CHAT_ENABLED=true` in the worker service environment and restart it
 
 ## Free-only quota
 
-Only `/api/agent/free/chat` invokes the limiter. Each self-reported robot ID has 50 admissions per rolling 30 minutes, and each trusted client IP has 200 admissions per rolling hour. Either denial returns 429 with Retry-After; the two counters are charged atomically. An attacker can spoof or rotate robot IDs, and users sharing an IP share its quota. Other services and providers are not limited by this Free quota.
+Only `/api/agent/free/chat` invokes the limiter. Each self-reported robot ID has 50 admissions per rolling 30 minutes, and each trusted client IP has 200 admissions per rolling hour. Either denial returns 429 with Retry-After; the two counters are charged atomically. An attacker can spoof or rotate robot IDs, and users sharing an IP share its quota. Other services and providers are not limited by this Free quota. The limit exists so the hosted servers can stay free forever for everyone.
 
 The limiter and request-replay tombstones are process-local, bounded in-memory stores: default maximum 10,000 keys per quota dimension and 10,000 active replay IDs; replay IDs are keyed by canonical client IP and expire after two minutes. They reset on process restart and are not coordinated across replicas. **Run one BEefy API replica if the quota must be globally strict.** A multi-replica deployment requires shared atomic quota/replay state and routing to the replica owning the worker connection before enabling Free; a local in-memory limiter cannot promise cluster-wide limits.
 
