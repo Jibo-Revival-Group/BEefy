@@ -23,12 +23,13 @@ internal sealed class BeefyErSession(
     private long _finishStarted;
     private long _firstAudioStarted;
     private bool _sawPartial;
+    private long _lastHeard;
     public string Id { get; } = Guid.NewGuid().ToString("N");
     private readonly long _created = Stopwatch.GetTimestamp();
     /// <summary>How long this turn may hold a worker slot; no real turn lasts longer.</summary>
     internal TimeSpan Lifetime { get; init; } = TimeSpan.MaxValue;
     internal bool IsStale => Stopwatch.GetElapsedTime(_created) > Lifetime;
-    public bool Failed { get { lock (_gate) return _failure is not null; } }
+    public bool Failed { get { lock (_gate) { CheckStall(); return _failure is not null; } } }
     public string Failure { get { lock (_gate) return _failure ?? "unavailable"; } }
     public string PartialText { get { lock (_gate) return _text; } }
     public bool IsEndpoint { get { lock (_gate) return _endpoint; } }
@@ -64,7 +65,7 @@ internal sealed class BeefyErSession(
         lock (_gate)
         {
             if (_disposed || _failure is not null || _finishing) return false;
-            if (_firstAudioStarted == 0) _firstAudioStarted = Stopwatch.GetTimestamp();
+            if (_firstAudioStarted == 0) _firstAudioStarted = _lastHeard = Stopwatch.GetTimestamp();
             var packet = new byte[24 + pcm.Length * 2];
             Convert.FromHexString(Id).CopyTo(packet, 0);
             BinaryPrimitives.WriteInt64LittleEndian(packet.AsSpan(16), ++_sequence);
@@ -87,6 +88,7 @@ internal sealed class BeefyErSession(
                 return;
             }
             _receivedSequence = message.Sequence;
+            _lastHeard = Stopwatch.GetTimestamp();
             double? firstPartialLatency = null;
             if (message.Type == "partial" && !_sawPartial && _firstAudioStarted != 0)
             {
@@ -147,6 +149,17 @@ internal sealed class BeefyErSession(
         }
         try { return await _final.Task.WaitAsync(options.FinalTimeout, token); }
         catch (TimeoutException) { Fail("final_timeout"); throw; }
+    }
+
+    // The worker can stay connected (answering heartbeats) while a turn gets no results at all. The robot
+    // then listens until its own ~10 s limit and drops the request, and every "Hey Jibo" after it did the
+    // same until the worker recovered. Give up on the worker instead so local recognition answers.
+    private void CheckStall()
+    {
+        if (_failure is not null || _disposed || _finishing || _lastHeard == 0 ||
+            Stopwatch.GetElapsedTime(_lastHeard) <= options.StallTimeout) return;
+        Fail("worker_stalled");
+        broker.RecordStall();
     }
 
     internal void Fail(string reason)

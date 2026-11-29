@@ -586,6 +586,48 @@ public sealed class BeefyErTests
     }
 
     [Fact]
+    public async Task SilentWorkerFailsTheTurnOverToLocalAndCoolsDown()
+    {
+        // Seen live: the worker kept answering heartbeats but sent nothing for a turn for 40 s, so Jibo
+        // listened until his own limit and ignored every "Hey Jibo" after it.
+        var options = Options();
+        options.StallTimeout = TimeSpan.FromMilliseconds(40);
+        options.StallCooldown = TimeSpan.FromMilliseconds(300);
+        await using var worker = await Harness.Connect(options);
+        await worker.Ready();
+        var remote = await worker.Create();
+        var localSession = new FakeLocalSession();
+        using var failover = new BeefyErSessionFactory.FailoverSession(remote, new FakeFactory(localSession), null, worker.Broker);
+        Assert.True(remote.SendPcm(new float[1600]));
+        Assert.False(remote.Failed);
+        await Task.Delay(80);
+        Assert.True(failover.IsEndpoint); // now answered by the local recognizer
+        Assert.Equal("worker_stalled", remote.Failure);
+        Assert.Null(worker.Broker.TryCreate("robot-b", "turn-2", null)); // next turn goes local at once
+        await Task.Delay(320);
+        using var later = worker.Broker.TryCreate("robot-b", "turn-3", null);
+        Assert.NotNull(later);
+    }
+
+    [Fact]
+    public async Task WorkerRepliesKeepALongTurnAlive()
+    {
+        var options = Options();
+        options.StallTimeout = TimeSpan.FromMilliseconds(60);
+        await using var worker = await Harness.Connect(options);
+        await worker.Ready();
+        var remote = await worker.Create();
+        await worker.Socket.ReadJson("start");
+        Assert.True(remote.SendPcm(new float[1600]));
+        for (var i = 0; i < 5; i++)
+        {
+            await Task.Delay(30);
+            worker.Result(remote, "progress", "", sequence: 1);
+            Assert.False(remote.Failed);
+        }
+    }
+
+    [Fact]
     public async Task LiveTurnKeepsItsWorkerSlot()
     {
         await using var worker = await Harness.Connect();

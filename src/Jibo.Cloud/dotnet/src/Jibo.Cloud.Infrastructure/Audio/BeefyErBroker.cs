@@ -20,6 +20,7 @@ public sealed partial class BeefyErBroker(BeefyErOptions options, ILogger<BeefyE
     private double _lastFinalLatencyMs;
     private double _lastPartialLatencyMs;
     private double _lastBacklogSeconds;
+    private long _stalledUntil;
 
     public object Status
     {
@@ -46,6 +47,13 @@ public sealed partial class BeefyErBroker(BeefyErOptions options, ILogger<BeefyE
         logger.LogInformation("BEefyER local fallback reason={Reason}", reason);
     }
 
+    internal void RecordStall()
+    {
+        Interlocked.Exchange(ref _stalledUntil, Stopwatch.GetTimestamp() +
+            (long)(options.StallCooldown.TotalSeconds * Stopwatch.Frequency));
+        logger.LogWarning("BEefyER turn stalled; using local recognition for {Seconds}s", options.StallCooldown.TotalSeconds);
+    }
+
     internal void RecordFinal(double latencyMs)
     {
         Interlocked.Increment(ref _completed);
@@ -65,6 +73,7 @@ public sealed partial class BeefyErBroker(BeefyErOptions options, ILogger<BeefyE
         IReadOnlyList<string>? hints = null)
     {
         ReleaseStaleSessions();
+        if (Stopwatch.GetTimestamp() < Interlocked.Read(ref _stalledUntil)) return null;
         BeefyErSession session;
         Connection connection;
         var speechLimit = maxSpeechTimeout ?? TimeSpan.FromSeconds(20);
