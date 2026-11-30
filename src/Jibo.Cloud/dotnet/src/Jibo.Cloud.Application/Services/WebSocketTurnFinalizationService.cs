@@ -58,6 +58,7 @@ public sealed class WebSocketTurnFinalizationService(
     // When an incomplete deferral stalls without Opus VAD silence, force close after this
     // post-speech arrival gap instead of waiting for the hard speech timeout.
     private static readonly TimeSpan AutoFinalizeDeferredIncompleteAudioGap = TimeSpan.FromMilliseconds(900);
+    private static readonly TimeSpan AutoFinalizeDeferredRetryInterval = TimeSpan.FromSeconds(1);
 
     // Safety net only when VAD cannot see trailing quiet. Mid-utterance probes at
     // ~1.2s caused incomplete STT retries that stacked to ~3-3.5s on longer commands.
@@ -2454,7 +2455,13 @@ public sealed class WebSocketTurnFinalizationService(
             !reachedDeferredAudioGap)
             return false;
 
-        var closeTrigger = receivedEndOfStream || reachedHardTimeout || transcriptHintEarlyFinalize;
+        // After a deferral the streaming model has already finished (it never reports another endpoint)
+        // and room audio may never go quiet, so re-check every second and let the deferral's own age
+        // limits close the turn; without this it sat listening until the 15 s hard timeout.
+        var deferredRetryDue = turnState.FinalizeAttemptCount > 0 &&
+                               turnState.LastAutoFinalizeAttemptUtc is { } lastAttempt &&
+                               now - lastAttempt >= AutoFinalizeDeferredRetryInterval;
+        var closeTrigger = receivedEndOfStream || reachedHardTimeout || transcriptHintEarlyFinalize || deferredRetryDue;
         if (modelConfigured && IsModelEndpointingActive(session))
         {
             // An active streaming provider owns endpointing; unavailable providers use legacy silence below.

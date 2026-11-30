@@ -202,6 +202,48 @@ public sealed class ModelEndpointingFinalizationTests
                     replies.Count >= 0);
     }
 
+    [Fact]
+    public async Task DeferredTurn_StillClosesAfterTheStreamingEndpointIsUsedUp()
+    {
+        // Prod: "ga" was deferred, the finished BEefyER stream never endpointed again and the robot sat
+        // listening until the 15 s hard timeout while room audio kept arriving.
+        var fake = new FakeIncrementalSttSession { PartialText = "ga", IsEndpoint = true, EndpointOnlyOnce = true };
+        var service = CreateService(fake, out _);
+        var session = CreateArmedSession(fake);
+        var turnState = session.TurnState;
+        turnState.ListenRules = ["launch", "globals/global_commands_launch"];
+        turnState.ListenMaxSpeechTimeout = TimeSpan.FromSeconds(15);
+        var envelope = new WebSocketMessageEnvelope
+        {
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Text = """{"type":"IDLE"}"""
+        };
+        var elapsed = TimeSpan.Zero;
+        IReadOnlyList<WebSocketReply> replies = [];
+        while (replies.Count == 0 && elapsed < TimeSpan.FromSeconds(8))
+        {
+            elapsed += TimeSpan.FromMilliseconds(100);
+            var frame = BuildOggPage(0x00, BuildOpusTocPacket(200));
+            turnState.BufferedAudioFrames.Add(frame);
+            turnState.BufferedAudioChunkCount++;
+            turnState.BufferedAudioBytes += frame.Length;
+            turnState.FirstAudioReceivedUtc = DateTimeOffset.UtcNow - elapsed;
+            turnState.LastAudioReceivedUtc = DateTimeOffset.UtcNow;
+            if (turnState.LastAutoFinalizeAttemptUtc is { } last)
+                turnState.LastAutoFinalizeAttemptUtc = last - TimeSpan.FromMilliseconds(100);
+            replies = await service.HandleIdleAsync(session, envelope);
+        }
+
+        Assert.NotEmpty(replies);
+        Assert.False(turnState.AwaitingTurnCompletion);
+    }
+
+    private static string? Transcribed(FakeIncrementalSttSession? incremental)
+    {
+        // Real BEefyER: transcribing finishes the stream, so it never reports another endpoint.
+        if (incremental is { EndpointOnlyOnce: true }) incremental.IsEndpoint = false;
+        return incremental?.PartialText;
+    }
+
     private static WebSocketTurnFinalizationService CreateService(
         FakeIncrementalSttSession? incremental,
         out Mock<IConversationBroker> broker,
@@ -224,7 +266,7 @@ public sealed class ModelEndpointingFinalizationTests
         stt.Setup(s => s.TranscribeAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((TurnContext turn, CancellationToken _) => new SttResult
             {
-                Text = incremental?.PartialText ?? "what time is it",
+                Text = Transcribed(incremental) ?? "what time is it",
                 Provider = "test-stt",
                 Confidence = 0.9f
             });
@@ -334,6 +376,7 @@ public sealed class ModelEndpointingFinalizationTests
         public string PartialText { get; set; } = string.Empty;
         public bool IsEndpoint { get; set; }
         public bool ResetEndpointCalled { get; private set; }
+        public bool EndpointOnlyOnce { get; init; }
 
         public void AcceptFrames(IReadOnlyList<byte[]> frames)
         {
