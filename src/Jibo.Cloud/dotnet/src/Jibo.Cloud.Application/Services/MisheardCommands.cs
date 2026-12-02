@@ -12,7 +12,7 @@ namespace Jibo.Cloud.Application.Services;
 public static class MisheardCommands
 {
     private const string TwerkSounds =
-        "twerk|twark|twerek|twick|twic|tweck|tark|turk|torp|tweerk|twirk|twke|twurk|work|to work";
+        "twerk|twark|twerek|twick|twic|tweck|tark|turk|torp|tweerk|twirk|twke|twurk|work|to work|twer work|oh work|her work|twirk\\w*|twerq\\w*";
 
     private static readonly (Regex Pattern, string Replacement)[] Rules =
     [
@@ -26,12 +26,32 @@ public static class MisheardCommands
         (Rx(@"^pleadel (?<rest>.+)$"), "play adele ${rest}"),
         (Rx(@"^make (?:some )?music$"), "play some music"),
         // time: "the time is it", "but time is it", "where time is it", "why is the time", "was the time"
-        (Rx(@"^(?:the|but|where|was|what) time is(?: it)?$"), "what time is it"),
+        (Rx(@"^(?:(?:the|but|where|was|what) )?time is(?: it)?$"), "what time is it"),
         (Rx(@"^(?:(?:why|where|was) is the time(?: \w+)?|was the time)$"), "what time is it"),
-        // pizza: "make a peter", "eat a peter"
-        (Rx(@"^(?:make|eat)(?: me| us)? a peter$"), "make a pizza"),
-        // snow globe: "b a snow globe", "be a snow gulb", "be a snow"
-        (Rx(@"^(?:b|be|bee) a snow(?: g\w*)?$"), "be a snow globe"),
+        // pizza: "make a peter", "eat a peter", "make another peteza", "make a piece of for yourself", "made me a pizza"
+        (Rx(@"^(?:make|made|eat)(?: me| us)? (?:a|another|one more) (?:peter|pita|pet\w*za|piece of(?: for yourself)?|pizza)$"), "make a pizza"),
+        // snow globe: "b a snow globe", "be a snow gulb", "become a snow globe", "bs no globe", "turn into a snow blow"
+        (Rx(@"^(?:b|be|bee|via|i did via) (?:a )?snow(?: g\w*)?(?: please| then)?$"), "be a snow globe"),
+        (Rx(@"^(?:c |see )?(?:become|turn into|b at|be at) (?:a )?snow(?: g\w*| blow)?(?: please| then)?$|^(?:bs|b is|be is) no globe$|^snow globe$"), "be a snow globe"),
+        // 2001: "open the pond bay doors", "open the podbe doors hal", "closed the bombay doors"
+        (Rx(@"^(?:open|close|closed) (?:the )?(?:po\w* |pa\w* )?(?:bay|bombay|podbe|pod bay) doors?(?: hal| for me)?$"), "open the pod bay doors"),
+        // monsters: "search for monsters" is always followed by "look for monsters"
+        (Rx(@"^(?:search|book|hook|looking|check) for monsters$"), "look for monsters"),
+        // updates: "check burrup dates", "check for abdates", "wanna check for backups", "are you up to date"
+        (Rx(@"^(?:(?:do you )?wanna )?check (?:for )?(?:burrup dates|abdates|up dates|backups)$"), "check for updates"),
+        (Rx(@"^(?:are you up to date|did you (?:ever do|get) (?:the|an|your) update|did you get upgraded)$"), "check for updates"),
+        // songs: "seeing daisy bell again", "same daisy", "singh still alive", "sinks they is still alive"
+        (Rx(@"^(?:up )?(?:seeing|sing|same) daisy(?: bell)?(?: again)?$|^daisy daisy$"), "sing daisy bell"),
+        (Rx(@"^(?:singh|sing|sings|sinks they is|sinks|singing) still alive$"), "sing still alive"),
+        // chat: "uh let's let's chat", "well let's chat", "are you still let's chat", "activate agent mode"
+        (Rx(@"^(?:well |are you still )?let's (?:let's |cha let's )?chat$|^activate agent(?: mode)?$|^chat mode$"), "let's chat"),
+        // fingers: "hemming fingers am i holding up"
+        (Rx(@"^\w+ fingers am i holding up$"), "how many fingers am i holding up"),
+        (Rx(@"^park like a (?<animal>\w+)$"), "bark like a ${animal}"),
+        (Rx(@"^roll the ice$"), "roll the dice"),
+        (Rx(@"^ply out the snow$"), "plow the snow"),
+        (Rx(@"^(?:look on me and )?identify me$"), "who am i"),
+        (Rx(@"^(?:open )?(?:the )?setting'?s menu$"), "open settings"),
         // coin: "flipper coin", "answer tales"
         (Rx(@"^flipper coin$"), "flip a coin"),
         (Rx(@"^answer (?:tails?|tales)$"), "heads or tails"),
