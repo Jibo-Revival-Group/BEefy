@@ -68,6 +68,8 @@ public sealed class WebSocketTurnFinalizationService(
         TimeSpan.FromMilliseconds(300);
 
     private static readonly TimeSpan AutoFinalizeHardBufferedAudioAge = TimeSpan.FromSeconds(8);
+    // Agent Mode is free conversation: people pause to think mid-sentence, so only a long pause ends the turn.
+    private static readonly TimeSpan AgentConversationPause = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan AutoFinalizeNoAudioListenAge = TimeSpan.FromSeconds(9);
     private static readonly TimeSpan AutoFinalizeMissingTranscriptFallbackAge = TimeSpan.FromMilliseconds(4200);
     private static readonly TimeSpan AutoFinalizeRejectedSingleWordNoInputAge = TimeSpan.FromSeconds(5);
@@ -2437,6 +2439,7 @@ public sealed class WebSocketTurnFinalizationService(
                                    elapsedSinceLastAudio >= silenceWindow;
         var reachedContentSilence = HasContentSilence(turnState, silenceWindow);
         var transcriptHintEarlyFinalize = ShouldEarlyFinalizeFromTranscriptHint(turnState);
+        if (!receivedEndOfStream && !reachedHardTimeout && IsAgentConversationMidThought(turnState)) return false;
         var modelConfigured = IsModelEndpointingConfigured();
         var modelEndpointing = TryEvaluateModelEndpoint(session, reachedHardTimeout, out var modelSaysFinalize);
 
@@ -2495,7 +2498,7 @@ public sealed class WebSocketTurnFinalizationService(
     private bool ShouldEarlyFinalizeBufferedAudio(CloudSession session)
     {
         // Model endpointing replaces the early-probe ladder; do not run both.
-        if (IsModelEndpointingConfigured())
+        if (IsModelEndpointingConfigured() || IsAgentConversationMidThought(session.TurnState))
             return false;
 
         var turnState = session.TurnState;
@@ -2813,6 +2816,11 @@ public sealed class WebSocketTurnFinalizationService(
             return false;
         }
     }
+
+    private static bool IsAgentConversationMidThought(WebSocketTurnState turnState) =>
+        turnState.ListenRules.Contains(AgentModeRouting.ConversationRule, StringComparer.OrdinalIgnoreCase) &&
+        !(turnState.LastAudioReceivedUtc is { } last && DateTimeOffset.UtcNow - last >= AgentConversationPause) &&
+        !HasContentSilence(turnState, AgentConversationPause);
 
     private static TimeSpan ResolveAutoFinalizeSilenceWindow(WebSocketTurnState turnState)
     {

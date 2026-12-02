@@ -21,6 +21,7 @@ public sealed class ModelEndpointingFinalizationTests
         var session = CreateArmedSession(incremental);
         session.TurnState.ListenHotphrase = false;
         session.TurnState.ListenRules = [AgentModeRouting.ConversationRule];
+        session.TurnState.LastAudioReceivedUtc = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(1.6);
         var replies = await service.HandleIdleAsync(session, new WebSocketMessageEnvelope
         {
             HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen",
@@ -32,6 +33,24 @@ public sealed class ModelEndpointingFinalizationTests
         Assert.Equal(heard, document.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
         Assert.Null(session.TurnState.IncrementalSttSession);
         Assert.False(session.FollowUpOpen);
+    }
+
+    [Fact]
+    public async Task AgentListen_KeepsListeningThroughAShortPause()
+    {
+        // 0.7 s since the last audio would end a command; in Agent Mode the person may still be thinking.
+        var incremental = new FakeIncrementalSttSession { PartialText = "so I was thinking that", IsEndpoint = true };
+        var service = CreateService(incremental, out _);
+        var session = CreateArmedSession(incremental);
+        session.TurnState.ListenHotphrase = false;
+        session.TurnState.ListenRules = [AgentModeRouting.ConversationRule];
+        var replies = await service.HandleIdleAsync(session, new WebSocketMessageEnvelope
+        {
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen",
+            Text = """{"type":"IDLE"}"""
+        });
+        Assert.Empty(replies);
+        Assert.True(session.TurnState.AwaitingTurnCompletion);
     }
 
     [Fact]
