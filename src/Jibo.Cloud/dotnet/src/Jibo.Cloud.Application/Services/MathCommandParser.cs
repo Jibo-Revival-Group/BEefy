@@ -64,7 +64,7 @@ public static class MathCommandParser
 
     private const string SpokenTensPattern = "twenty|thirty|forty|fifty";
 
-    private const string SpokenNumberPattern =
+    internal const string SpokenNumberPattern =
         $@"(?:{SpokenOnesPattern}|{SpokenTensPattern}|(?:{SpokenTensPattern})[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))";
 
     private const string NumberPattern = $@"(?<num>\d+(?:\.\d+)?|{SpokenNumberPattern})";
@@ -297,7 +297,7 @@ public static class MathCommandParser
         return normalized;
     }
 
-    private static bool TryParseNumber(string token, out double value)
+    internal static bool TryParseNumber(string token, out double value)
     {
         value = default;
         var normalized = token.Trim().ToLowerInvariant().Replace("-", " ", StringComparison.Ordinal);

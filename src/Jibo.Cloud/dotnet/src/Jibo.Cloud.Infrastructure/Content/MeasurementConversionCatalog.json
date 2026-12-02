@@ -1,122 +1,580 @@
 [
   {
-    "smallUnit": { "singular": "inch", "plural": "inches", "aliases": ["inch", "inches"] },
-    "largeUnit": { "singular": "foot", "plural": "feet", "aliases": ["foot", "feet"] },
-    "count": 12
+    "singular": "millimeter",
+    "plural": "millimeters",
+    "aliases": [
+      "millimetre",
+      "millimetres",
+      "mm"
+    ],
+    "dimension": "length",
+    "factor": 0.001
   },
   {
-    "smallUnit": { "singular": "foot", "plural": "feet", "aliases": ["foot", "feet"] },
-    "largeUnit": { "singular": "yard", "plural": "yards", "aliases": ["yard", "yards"] },
-    "count": 3
+    "singular": "centimeter",
+    "plural": "centimeters",
+    "aliases": [
+      "centimetre",
+      "centimetres",
+      "cm"
+    ],
+    "dimension": "length",
+    "factor": 0.01
   },
   {
-    "smallUnit": { "singular": "yard", "plural": "yards", "aliases": ["yard", "yards"] },
-    "largeUnit": { "singular": "mile", "plural": "miles", "aliases": ["mile", "miles"] },
-    "count": 1760
+    "singular": "meter",
+    "plural": "meters",
+    "aliases": [
+      "metre",
+      "metres",
+      "m"
+    ],
+    "dimension": "length",
+    "factor": 1
   },
   {
-    "smallUnit": { "singular": "foot", "plural": "feet", "aliases": ["foot", "feet"] },
-    "largeUnit": { "singular": "mile", "plural": "miles", "aliases": ["mile", "miles"] },
-    "count": 5280
+    "singular": "kilometer",
+    "plural": "kilometers",
+    "aliases": [
+      "kilometre",
+      "kilometres",
+      "km",
+      "kilometre",
+      "klicks"
+    ],
+    "dimension": "length",
+    "factor": 1000
   },
   {
-    "smallUnit": { "singular": "inch", "plural": "inches", "aliases": ["inch", "inches"] },
-    "largeUnit": { "singular": "yard", "plural": "yards", "aliases": ["yard", "yards"] },
-    "count": 36
+    "singular": "inch",
+    "plural": "inches",
+    "aliases": [
+      "in"
+    ],
+    "dimension": "length",
+    "factor": 0.0254
   },
   {
-    "smallUnit": { "singular": "ounce", "plural": "ounces", "aliases": ["ounce", "ounces"] },
-    "largeUnit": { "singular": "pound", "plural": "pounds", "aliases": ["pound", "pounds", "lb", "lbs"] },
-    "count": 16
+    "singular": "foot",
+    "plural": "feet",
+    "aliases": [
+      "ft",
+      "foots"
+    ],
+    "dimension": "length",
+    "factor": 0.3048
   },
   {
-    "smallUnit": { "singular": "pound", "plural": "pounds", "aliases": ["pound", "pounds", "lb", "lbs"] },
-    "largeUnit": { "singular": "ton", "plural": "tons", "aliases": ["ton", "tons"] },
-    "count": 2000
+    "singular": "yard",
+    "plural": "yards",
+    "aliases": [
+      "yd"
+    ],
+    "dimension": "length",
+    "factor": 0.9144
   },
   {
-    "smallUnit": { "singular": "cup", "plural": "cups", "aliases": ["cup", "cups"] },
-    "largeUnit": { "singular": "pint", "plural": "pints", "aliases": ["pint", "pints"] },
-    "count": 2
+    "singular": "mile",
+    "plural": "miles",
+    "aliases": [
+      "mi"
+    ],
+    "dimension": "length",
+    "factor": 1609.344
   },
   {
-    "smallUnit": { "singular": "pint", "plural": "pints", "aliases": ["pint", "pints"] },
-    "largeUnit": { "singular": "quart", "plural": "quarts", "aliases": ["quart", "quarts"] },
-    "count": 2
+    "singular": "nautical mile",
+    "plural": "nautical miles",
+    "aliases": [],
+    "dimension": "length",
+    "factor": 1852
   },
   {
-    "smallUnit": { "singular": "quart", "plural": "quarts", "aliases": ["quart", "quarts"] },
-    "largeUnit": { "singular": "gallon", "plural": "gallons", "aliases": ["gallon", "gallons"] },
-    "count": 4
+    "singular": "light year",
+    "plural": "light years",
+    "aliases": [
+      "lightyear",
+      "lightyears",
+      "light-year",
+      "light-years"
+    ],
+    "dimension": "length",
+    "factor": 9460730472580800
   },
   {
-    "smallUnit": { "singular": "cup", "plural": "cups", "aliases": ["cup", "cups"] },
-    "largeUnit": { "singular": "gallon", "plural": "gallons", "aliases": ["gallon", "gallons"] },
-    "count": 16
+    "singular": "milligram",
+    "plural": "milligrams",
+    "aliases": [
+      "milligram",
+      "milligrams",
+      "mg"
+    ],
+    "dimension": "mass",
+    "factor": 1e-06
   },
   {
-    "smallUnit": { "singular": "millimeter", "plural": "millimeters", "aliases": ["millimeter", "millimeters", "millimetre", "millimetres", "mm"] },
-    "largeUnit": { "singular": "centimeter", "plural": "centimeters", "aliases": ["centimeter", "centimeters", "centimetre", "centimetres", "cm"] },
-    "count": 10
+    "singular": "gram",
+    "plural": "grams",
+    "aliases": [
+      "gram",
+      "grams",
+      "grams"
+    ],
+    "dimension": "mass",
+    "factor": 0.001
   },
   {
-    "smallUnit": { "singular": "centimeter", "plural": "centimeters", "aliases": ["centimeter", "centimeters", "centimetre", "centimetres", "cm"] },
-    "largeUnit": { "singular": "meter", "plural": "meters", "aliases": ["meter", "meters", "metre", "metres", "m"] },
-    "count": 100
+    "singular": "kilogram",
+    "plural": "kilograms",
+    "aliases": [
+      "kilogram",
+      "kilograms",
+      "kg",
+      "kilo",
+      "kilos",
+      "kilogramme"
+    ],
+    "dimension": "mass",
+    "factor": 1
   },
   {
-    "smallUnit": { "singular": "meter", "plural": "meters", "aliases": ["meter", "meters", "metre", "metres", "m"] },
-    "largeUnit": { "singular": "kilometer", "plural": "kilometers", "aliases": ["kilometer", "kilometers", "kilometre", "kilometres", "km"] },
-    "count": 1000
+    "singular": "metric ton",
+    "plural": "metric tons",
+    "aliases": [
+      "tonne",
+      "tonnes",
+      "metric tonne",
+      "metric tonnes"
+    ],
+    "dimension": "mass",
+    "factor": 1000
   },
   {
-    "smallUnit": { "singular": "milliliter", "plural": "milliliters", "aliases": ["milliliter", "milliliters", "millilitre", "millilitres", "ml"] },
-    "largeUnit": { "singular": "liter", "plural": "liters", "aliases": ["liter", "liters", "litre", "litres", "l"] },
-    "count": 1000
+    "singular": "ounce",
+    "plural": "ounces",
+    "aliases": [
+      "oz"
+    ],
+    "dimension": "mass",
+    "factor": 0.028349523125
   },
   {
-    "smallUnit": { "singular": "gram", "plural": "grams", "aliases": ["gram", "grams", "g"] },
-    "largeUnit": { "singular": "kilogram", "plural": "kilograms", "aliases": ["kilogram", "kilograms", "kg"] },
-    "count": 1000
+    "singular": "pound",
+    "plural": "pounds",
+    "aliases": [
+      "lb",
+      "lbs"
+    ],
+    "dimension": "mass",
+    "factor": 0.45359237
   },
   {
-    "smallUnit": { "singular": "inch", "plural": "inches", "aliases": ["inch", "inches"] },
-    "largeUnit": { "singular": "centimeter", "plural": "centimeters", "aliases": ["centimeter", "centimeters", "centimetre", "centimetres", "cm"] },
-    "count": 2.54
+    "singular": "stone",
+    "plural": "stone",
+    "aliases": [
+      "stones"
+    ],
+    "dimension": "mass",
+    "factor": 6.35029318
   },
   {
-    "smallUnit": { "singular": "foot", "plural": "feet", "aliases": ["foot", "feet"] },
-    "largeUnit": { "singular": "meter", "plural": "meters", "aliases": ["meter", "meters", "metre", "metres", "m"] },
-    "count": 0.3048
+    "singular": "ton",
+    "plural": "tons",
+    "aliases": [
+      "short ton",
+      "short tons",
+      "us ton",
+      "us tons"
+    ],
+    "dimension": "mass",
+    "factor": 907.18474
   },
   {
-    "smallUnit": { "singular": "mile", "plural": "miles", "aliases": ["mile", "miles"] },
-    "largeUnit": { "singular": "kilometer", "plural": "kilometers", "aliases": ["kilometer", "kilometers", "kilometre", "kilometres", "km"] },
-    "count": 1.609344
+    "singular": "milliliter",
+    "plural": "milliliters",
+    "aliases": [
+      "millilitre",
+      "millilitres",
+      "ml",
+      "cc",
+      "ccs",
+      "cubic centimeter",
+      "cubic centimeters"
+    ],
+    "dimension": "volume",
+    "factor": 0.001
   },
   {
-    "smallUnit": { "singular": "pound", "plural": "pounds", "aliases": ["pound", "pounds", "lb", "lbs"] },
-    "largeUnit": { "singular": "kilogram", "plural": "kilograms", "aliases": ["kilogram", "kilograms", "kg"] },
-    "count": 0.453592
+    "singular": "liter",
+    "plural": "liters",
+    "aliases": [
+      "litre",
+      "litres",
+      "l"
+    ],
+    "dimension": "volume",
+    "factor": 1
   },
   {
-    "smallUnit": { "singular": "gallon", "plural": "gallons", "aliases": ["gallon", "gallons"] },
-    "largeUnit": { "singular": "liter", "plural": "liters", "aliases": ["liter", "liters", "litre", "litres", "l"] },
-    "count": 3.78541
+    "singular": "teaspoon",
+    "plural": "teaspoons",
+    "aliases": [
+      "tsp"
+    ],
+    "dimension": "volume",
+    "factor": 0.00492892159375
   },
   {
-    "smallUnit": { "singular": "ounce", "plural": "ounces", "aliases": ["ounce", "ounces"] },
-    "largeUnit": { "singular": "cup", "plural": "cups", "aliases": ["cup", "cups"] },
-    "count": 8
+    "singular": "tablespoon",
+    "plural": "tablespoons",
+    "aliases": [
+      "tbsp"
+    ],
+    "dimension": "volume",
+    "factor": 0.01478676478125
   },
   {
-    "smallUnit": { "singular": "tablespoon", "plural": "tablespoons", "aliases": ["tablespoon", "tablespoons", "tbsp"] },
-    "largeUnit": { "singular": "cup", "plural": "cups", "aliases": ["cup", "cups"] },
-    "count": 16
+    "singular": "fluid ounce",
+    "plural": "fluid ounces",
+    "aliases": [
+      "ounce",
+      "ounces",
+      "oz",
+      "fl oz"
+    ],
+    "dimension": "volume",
+    "factor": 0.0295735295625
   },
   {
-    "smallUnit": { "singular": "teaspoon", "plural": "teaspoons", "aliases": ["teaspoon", "teaspoons", "tsp"] },
-    "largeUnit": { "singular": "tablespoon", "plural": "tablespoons", "aliases": ["tablespoon", "tablespoons", "tbsp"] },
-    "count": 3
+    "singular": "cup",
+    "plural": "cups",
+    "aliases": [],
+    "dimension": "volume",
+    "factor": 0.2365882365
+  },
+  {
+    "singular": "pint",
+    "plural": "pints",
+    "aliases": [],
+    "dimension": "volume",
+    "factor": 0.473176473
+  },
+  {
+    "singular": "quart",
+    "plural": "quarts",
+    "aliases": [],
+    "dimension": "volume",
+    "factor": 0.946352946
+  },
+  {
+    "singular": "gallon",
+    "plural": "gallons",
+    "aliases": [
+      "us gallon",
+      "us gallons"
+    ],
+    "dimension": "volume",
+    "factor": 3.785411784
+  },
+  {
+    "singular": "imperial gallon",
+    "plural": "imperial gallons",
+    "aliases": [
+      "uk gallon",
+      "uk gallons"
+    ],
+    "dimension": "volume",
+    "factor": 4.54609
+  },
+  {
+    "singular": "cubic foot",
+    "plural": "cubic feet",
+    "aliases": [],
+    "dimension": "volume",
+    "factor": 28.316846592
+  },
+  {
+    "singular": "cubic meter",
+    "plural": "cubic meters",
+    "aliases": [
+      "cubic metre",
+      "cubic metres"
+    ],
+    "dimension": "volume",
+    "factor": 1000
+  },
+  {
+    "singular": "degree Celsius",
+    "plural": "degrees Celsius",
+    "aliases": [
+      "celsius",
+      "centigrade"
+    ],
+    "dimension": "temperature",
+    "factor": 1,
+    "offset": 273.15
+  },
+  {
+    "singular": "degree Fahrenheit",
+    "plural": "degrees Fahrenheit",
+    "aliases": [
+      "fahrenheit",
+      "farenheit"
+    ],
+    "dimension": "temperature",
+    "factor": 0.5555555555555556,
+    "offset": 255.3722222222222
+  },
+  {
+    "singular": "kelvin",
+    "plural": "kelvin",
+    "aliases": [
+      "kelvins"
+    ],
+    "dimension": "temperature",
+    "factor": 1
+  },
+  {
+    "singular": "millisecond",
+    "plural": "milliseconds",
+    "aliases": [],
+    "dimension": "time",
+    "factor": 0.001
+  },
+  {
+    "singular": "second",
+    "plural": "seconds",
+    "aliases": [
+      "sec",
+      "secs"
+    ],
+    "dimension": "time",
+    "factor": 1
+  },
+  {
+    "singular": "minute",
+    "plural": "minutes",
+    "aliases": [
+      "min",
+      "mins"
+    ],
+    "dimension": "time",
+    "factor": 60
+  },
+  {
+    "singular": "hour",
+    "plural": "hours",
+    "aliases": [
+      "hr",
+      "hrs"
+    ],
+    "dimension": "time",
+    "factor": 3600
+  },
+  {
+    "singular": "day",
+    "plural": "days",
+    "aliases": [],
+    "dimension": "time",
+    "factor": 86400
+  },
+  {
+    "singular": "week",
+    "plural": "weeks",
+    "aliases": [],
+    "dimension": "time",
+    "factor": 604800
+  },
+  {
+    "singular": "month",
+    "plural": "months",
+    "aliases": [],
+    "dimension": "time",
+    "factor": 2628000
+  },
+  {
+    "singular": "year",
+    "plural": "years",
+    "aliases": [],
+    "dimension": "time",
+    "factor": 31536000
+  },
+  {
+    "singular": "decade",
+    "plural": "decades",
+    "aliases": [],
+    "dimension": "time",
+    "factor": 315360000
+  },
+  {
+    "singular": "century",
+    "plural": "centuries",
+    "aliases": [],
+    "dimension": "time",
+    "factor": 3153600000
+  },
+  {
+    "singular": "meter per second",
+    "plural": "meters per second",
+    "aliases": [
+      "metres per second",
+      "m/s"
+    ],
+    "dimension": "speed",
+    "factor": 1
+  },
+  {
+    "singular": "kilometer per hour",
+    "plural": "kilometers per hour",
+    "aliases": [
+      "kilometres per hour",
+      "kilometers an hour",
+      "kilometres an hour",
+      "km/h",
+      "kph",
+      "kmh"
+    ],
+    "dimension": "speed",
+    "factor": 0.2777777777777778
+  },
+  {
+    "singular": "mile per hour",
+    "plural": "miles per hour",
+    "aliases": [
+      "miles an hour",
+      "mph"
+    ],
+    "dimension": "speed",
+    "factor": 0.44704
+  },
+  {
+    "singular": "foot per second",
+    "plural": "feet per second",
+    "aliases": [],
+    "dimension": "speed",
+    "factor": 0.3048
+  },
+  {
+    "singular": "knot",
+    "plural": "knots",
+    "aliases": [],
+    "dimension": "speed",
+    "factor": 0.5144444444444445
+  },
+  {
+    "singular": "square inch",
+    "plural": "square inches",
+    "aliases": [],
+    "dimension": "area",
+    "factor": 0.00064516
+  },
+  {
+    "singular": "square foot",
+    "plural": "square feet",
+    "aliases": [
+      "sq ft"
+    ],
+    "dimension": "area",
+    "factor": 0.09290304
+  },
+  {
+    "singular": "square yard",
+    "plural": "square yards",
+    "aliases": [],
+    "dimension": "area",
+    "factor": 0.83612736
+  },
+  {
+    "singular": "square meter",
+    "plural": "square meters",
+    "aliases": [
+      "square metre",
+      "square metres"
+    ],
+    "dimension": "area",
+    "factor": 1
+  },
+  {
+    "singular": "square kilometer",
+    "plural": "square kilometers",
+    "aliases": [
+      "square kilometre",
+      "square kilometres"
+    ],
+    "dimension": "area",
+    "factor": 1000000.0
+  },
+  {
+    "singular": "square mile",
+    "plural": "square miles",
+    "aliases": [],
+    "dimension": "area",
+    "factor": 2589988.110336
+  },
+  {
+    "singular": "acre",
+    "plural": "acres",
+    "aliases": [],
+    "dimension": "area",
+    "factor": 4046.8564224
+  },
+  {
+    "singular": "hectare",
+    "plural": "hectares",
+    "aliases": [],
+    "dimension": "area",
+    "factor": 10000
+  },
+  {
+    "singular": "bit",
+    "plural": "bits",
+    "aliases": [],
+    "dimension": "data",
+    "factor": 0.125
+  },
+  {
+    "singular": "byte",
+    "plural": "bytes",
+    "aliases": [],
+    "dimension": "data",
+    "factor": 1
+  },
+  {
+    "singular": "kilobyte",
+    "plural": "kilobytes",
+    "aliases": [
+      "kb"
+    ],
+    "dimension": "data",
+    "factor": 1000.0
+  },
+  {
+    "singular": "megabyte",
+    "plural": "megabytes",
+    "aliases": [
+      "mb",
+      "megs"
+    ],
+    "dimension": "data",
+    "factor": 1000000.0
+  },
+  {
+    "singular": "gigabyte",
+    "plural": "gigabytes",
+    "aliases": [
+      "gb",
+      "gigs"
+    ],
+    "dimension": "data",
+    "factor": 1000000000.0
+  },
+  {
+    "singular": "terabyte",
+    "plural": "terabytes",
+    "aliases": [
+      "tb"
+    ],
+    "dimension": "data",
+    "factor": 1000000000000.0
   }
 ]
