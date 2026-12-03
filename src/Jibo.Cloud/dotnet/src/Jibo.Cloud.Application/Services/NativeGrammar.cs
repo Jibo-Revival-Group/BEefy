@@ -18,6 +18,14 @@ public sealed class NativeGrammar
     private readonly Dictionary<string, Node> _shared = new(StringComparer.Ordinal);
     public IReadOnlyCollection<string> RuleNames => _grammars.Keys;
 
+    // Intents whose chitchat manifest has "<Category>=*" answers for the semi-specific lists.
+    private static readonly HashSet<string> SemiSpecificIntents = new(StringComparer.Ordinal)
+    {
+        "doesJiboLikeThing", "didJiboLikeThing", "userLikesThing", "doesJiboHaveOpinionAboutThing", "doesJiboWantThing",
+        "isJiboDescriptor", "userDislikesThing", "doesJiboHaveThing", "userIsDescriptor", "userMissesThing",
+        "doesJiboBelieveInThing", "doesJiboFeelEmotionAboutThing", "isJiboSkilledAtThing", "whichThingShouldUserChoose"
+    };
+
     private sealed record Token(string Kind, string Value);
     private sealed class Node(string type, string value = "")
     {
@@ -103,7 +111,9 @@ public sealed class NativeGrammar
                 best = state; bestGrammar = grammar; score = candidateScore;
             }
         }
-        if (best is null || bestGrammar is null) return null;
+        var launch = rules is not { Count: > 0 } || rules.Contains("launch");
+        if (best is null || bestGrammar is null) return launch ? AreYouAThing(words) : null;
+        if (launch && StringValue(best.Values, "intent") == "idle" && AreYouAThing(words) is { } thingResult) return thingResult;
         var entities = best.Values.Where(p => !p.Key.StartsWith('_') && p.Key != "intent" && p.Key != "priority" && p.Value is not Dictionary<string, object?>)
             .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         var resultIntent = StringValue(best.Values, "intent") ?? "";
@@ -114,8 +124,26 @@ public sealed class NativeGrammar
             if (Equals(descriptor, "Depressed")) { entities.Remove("GeneralDescriptor"); entities["Emotion"] = "Sad"; }
             if (Equals(descriptor, "GoodOrEvil")) { entities.Remove("GeneralDescriptor"); entities["JiboDescriptor"] = "GoodOrEvil"; }
         }
+        // "do you like aphids": the original parser named the thing from its semi-specific lists (Bug=Aphid).
+        if (SemiSpecificIntents.Contains(resultIntent) && entities.Keys.All(k => k is "skill" or "domain")
+            && SemiSpecificCategories.Find(words) is { } thing)
+            entities[thing.Category] = thing.Value;
         return new(resultIntent, resultSkill, StringValue(entities, "domain"), rules is { Count: > 0 } ? rules : ["launch"],
             StringValue(best.Values, "priority"), entities);
+    }
+
+    // "are you a crane": the original parser named any listed animal or sign (Bird=Crane -> RI_JBO_Is_SS_Bird); the
+    // grammar only knows a few by name.
+    private static readonly HashSet<string> DescriptorCategories = new(StringComparer.Ordinal)
+        { "Amphibian", "Bird", "Bug", "Fish", "Mammal", "ReligionPerson", "Reptile", "Sealife", "Zodiac" };
+
+    private static NativeParseResult? AreYouAThing(string[] words)
+    {
+        if (words.Length < 4 || words[0] != "are" || words[1] != "you" || words[2] is not ("a" or "an")) return null;
+        return SemiSpecificCategories.Exact(words[3..]) is { } thing && DescriptorCategories.Contains(thing.Category)
+            ? new("isJiboDescriptor", null, null, ["launch"], null,
+                new Dictionary<string, object?>(StringComparer.Ordinal) { [thing.Category] = thing.Value })
+            : null;
     }
 
     private sealed class Budget(string[] words, Grammar grammar, IReadOnlyList<string> names)

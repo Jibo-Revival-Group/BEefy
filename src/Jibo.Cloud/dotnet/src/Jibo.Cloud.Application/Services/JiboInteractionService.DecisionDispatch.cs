@@ -33,10 +33,20 @@ public sealed partial class JiboInteractionService
         "robot_is_friends_with_user", "robot_desire"
     };
 
-    private static bool OriginalLineBeatsQuickMatch(string semanticIntent, string lowered)
+    private static bool OriginalLineBeatsQuickMatch(string semanticIntent, string lowered, JiboExperienceCatalog catalog)
     {
-        if (!QuickChitchatIntents.Contains(semanticIntent)) return false;
         var parsed = NativeGrammar.Instance.Parse(lowered, ["launch"], []);
+        // "what are you doing for halloween" (RI_JBO_PlansForHalloween) and "did you have a good christmas"
+        // (RI_JBO_HowIsChristmas) name a holiday; plain "what are you up to" and "happy holidays" stay 5x1's.
+        var holidayLine = semanticIntent switch
+        {
+            "robot_what_do_you_like_to_do" => parsed?.Entities.ContainsKey("Holiday") == true,
+            "seasonal_holiday_greeting" => parsed?.Intent == "howIsTimeframe",
+            // "what should i do for the tony awards" when 5x1's seasonal advice has no line for it
+            _ => semanticIntent.StartsWith("seasonal_advice:", StringComparison.Ordinal)
+                 && !SeasonalHolidayRouteBuilder.HasSeasonalAdvice(semanticIntent, catalog)
+        };
+        if (!QuickChitchatIntents.Contains(semanticIntent) && !holidayLine) return false;
         var entry = parsed is null ? null : NativeCommandRegistry.Instance.Resolve(parsed);
         if (!IsScriptedChitchatMim(entry)) return false;
         var mim = entry!.Memo.GetProperty("mim").GetString()!;
@@ -212,7 +222,7 @@ public sealed partial class JiboInteractionService
         // has its own scripted line for the whole sentence ("are you lonely", "knock knock", "do you like sports",
         // "meet my cat"), that original line answers instead.
         if (!isYesNoTurn && !isSkillOwnedListen && !isTimerValueTurn && !isAlarmValueTurn &&
-            OriginalLineBeatsQuickMatch(semanticIntent, lowered))
+            OriginalLineBeatsQuickMatch(semanticIntent, lowered, catalog))
             semanticIntent = "chat";
 
         // Phrases Hue also understands go to Home Assistant unless this robot recently answered that it

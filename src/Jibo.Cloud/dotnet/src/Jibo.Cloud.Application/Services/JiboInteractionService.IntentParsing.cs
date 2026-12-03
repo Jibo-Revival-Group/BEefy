@@ -1197,10 +1197,14 @@ public sealed partial class JiboInteractionService
                 "what day is your birthday"))
             return true;
 
+        // "do you celebrate your birthday", "how was your birthday": the original lines for Jibo's birthday answer
+        // those; only questions about the date itself get 5x1's own birthday.
         return (normalized.Contains("your birthday", StringComparison.Ordinal) ||
                 normalized.Contains("your bday", StringComparison.Ordinal) ||
                 normalized.Contains("your birth date", StringComparison.Ordinal))
-               && !normalized.Contains("my birthday", StringComparison.Ordinal);
+               && !normalized.Contains("my birthday", StringComparison.Ordinal)
+               && (normalized.StartsWith("when", StringComparison.Ordinal) || normalized.StartsWith("what", StringComparison.Ordinal)
+                   || !HasSpecificOriginalLine(loweredTranscript));
     }
 
     private static bool IsNameSetStatement(string loweredTranscript)

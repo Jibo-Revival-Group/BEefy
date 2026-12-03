@@ -342,7 +342,9 @@ public sealed partial class JiboInteractionService
                 _ => "chat"
             };
 
-        if (UtteranceFrameParser.TryParsePreference(loweredTranscript) is { } preferenceIntent)
+        // A generic past favorite ("what was your favorite nhl team") keeps its own original line when there is one.
+        if (UtteranceFrameParser.TryParsePreference(loweredTranscript) is { } preferenceIntent &&
+            !(preferenceIntent == "robot_did_you_have_a_favorite" && HasSpecificOriginalFavorite(loweredTranscript)))
             return preferenceIntent;
 
         if (UtteranceFrameParser.TryParseWordOfTheDay(loweredTranscript) is { } wordOfDayIntent)
@@ -2299,12 +2301,16 @@ public sealed partial class JiboInteractionService
     }
 
     // "what's your favorite ice cream" has its own original MIM; only unknown favorites get the generic KU answer.
-    private static bool HasSpecificOriginalFavorite(string loweredTranscript)
+    private static bool HasSpecificOriginalFavorite(string loweredTranscript) => HasSpecificOriginalLine(loweredTranscript);
+
+    // True when the original grammar has its own scripted line for the sentence, not just a generic catch-all.
+    private static bool HasSpecificOriginalLine(string loweredTranscript)
     {
         var parsed = NativeGrammar.Instance.Parse(loweredTranscript, ["launch"], []);
         var entry = parsed is null ? null : NativeCommandRegistry.Instance.Resolve(parsed);
         return IsScriptedChitchatMim(entry)
-            && entry!.Memo.GetProperty("mim").GetString() is not ("KU_WhatIsYourFavorite" or "KU_WhoIsYourFavorite");
+            && entry!.Memo.GetProperty("mim").GetString() is not ("KU_WhatIsYourFavorite" or "KU_WhoIsYourFavorite"
+                or "KU_DoYouLike" or "CC_Fallback" or "KU_AreYouAbleTo" or "KU_DoYouHaveThing" or "KU_DoYouWantThing");
     }
 
     private static bool TryResolvePegasusPersonalityGap(
@@ -2886,7 +2892,9 @@ public sealed partial class JiboInteractionService
                 loweredTranscript,
                 "did you have a favorite",
                 "what was your favorite",
-                "what used to be your favorite"))
+                "what used to be your favorite")
+            // "did you have a favorite flower" has its own original line (RI_JBO_HasFavoriteFlower).
+            && !HasSpecificOriginalFavorite(loweredTranscript))
         {
             semanticIntent = "robot_did_you_have_a_favorite";
             return true;
@@ -2966,6 +2974,7 @@ public sealed partial class JiboInteractionService
         out string? semanticIntent)
     {
         semanticIntent = UtteranceFrameParser.TryParsePastPreference(loweredTranscript);
+        if (semanticIntent == "robot_did_you_have_a_favorite" && HasSpecificOriginalFavorite(loweredTranscript)) semanticIntent = null;
         return semanticIntent is not null;
     }
 

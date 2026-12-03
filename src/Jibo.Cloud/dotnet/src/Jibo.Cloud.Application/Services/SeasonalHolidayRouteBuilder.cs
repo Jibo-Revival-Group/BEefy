@@ -702,6 +702,11 @@ internal static class SeasonalHolidayRouteBuilder
             explicitMimId: mimId);
     }
 
+    // True when 5x1's seasonal advice has its own line for "what should i do for <phrase>".
+    internal static bool HasSeasonalAdvice(string semanticIntent, JiboExperienceCatalog catalog) =>
+        semanticIntent.StartsWith(SeasonalAdviceIntentPrefix, StringComparison.OrdinalIgnoreCase)
+        && SeasonalAdviceMimCandidates(semanticIntent[SeasonalAdviceIntentPrefix.Length..]).Any(catalog.MimReplies.ContainsKey);
+
     private static IEnumerable<string> SeasonalAdviceMimCandidates(string holidayPhrase)
     {
         var normalized = holidayPhrase.Trim();
