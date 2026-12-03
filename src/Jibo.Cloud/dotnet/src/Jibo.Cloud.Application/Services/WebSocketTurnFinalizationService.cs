@@ -1196,6 +1196,8 @@ public sealed class WebSocketTurnFinalizationService(
         session.TurnState.LastSttErrorUtc = null;
         session.TurnState.FirstAudioReceivedUtc = null;
         session.TurnState.LastAudioReceivedUtc = null;
+        session.TurnState.AgentPartialText = null;
+        session.TurnState.AgentPartialChangedUtc = null;
         session.TurnState.LastAutoFinalizeAttemptUtc = null;
         session.TurnState.DeferredIncompleteAudioBytes = 0;
         session.TurnState.BufferedAudioFrames.Clear();
@@ -1234,6 +1236,8 @@ public sealed class WebSocketTurnFinalizationService(
         turnState.LastSttErrorUtc = null;
         turnState.FirstAudioReceivedUtc = null;
         turnState.LastAudioReceivedUtc = null;
+        turnState.AgentPartialText = null;
+        turnState.AgentPartialChangedUtc = null;
         turnState.LastAutoFinalizeAttemptUtc = null;
         turnState.DeferredIncompleteAudioBytes = 0;
         turnState.ListenSosTimeout = null;
@@ -2439,7 +2443,8 @@ public sealed class WebSocketTurnFinalizationService(
                                    elapsedSinceLastAudio >= silenceWindow;
         var reachedContentSilence = HasContentSilence(turnState, silenceWindow);
         var transcriptHintEarlyFinalize = ShouldEarlyFinalizeFromTranscriptHint(turnState);
-        if (!receivedEndOfStream && !reachedHardTimeout && IsAgentConversationMidThought(turnState)) return false;
+        var agentTranscriptPaused = IsAgentTranscriptPaused(turnState, now);
+        if (!receivedEndOfStream && !reachedHardTimeout && !agentTranscriptPaused && IsAgentConversationMidThought(turnState)) return false;
         var modelConfigured = IsModelEndpointingConfigured();
         var modelEndpointing = TryEvaluateModelEndpoint(session, reachedHardTimeout, out var modelSaysFinalize);
 
@@ -2464,7 +2469,8 @@ public sealed class WebSocketTurnFinalizationService(
         var deferredRetryDue = turnState.FinalizeAttemptCount > 0 &&
                                turnState.LastAutoFinalizeAttemptUtc is { } lastAttempt &&
                                now - lastAttempt >= AutoFinalizeDeferredRetryInterval;
-        var closeTrigger = receivedEndOfStream || reachedHardTimeout || transcriptHintEarlyFinalize || deferredRetryDue;
+        var closeTrigger = receivedEndOfStream || reachedHardTimeout || transcriptHintEarlyFinalize || deferredRetryDue ||
+                           agentTranscriptPaused;
         if (modelConfigured && IsModelEndpointingActive(session))
         {
             // An active streaming provider owns endpointing; unavailable providers use legacy silence below.
@@ -2815,6 +2821,22 @@ public sealed class WebSocketTurnFinalizationService(
         {
             return false;
         }
+    }
+
+    // Agent Mode under steady room noise (TV, fan): the audio never goes quiet for the 1.5 s pause, so the turn ran to
+    // the 45 s limit. Words stopping for that long in the streaming transcript is the same pause.
+    private static bool IsAgentTranscriptPaused(WebSocketTurnState turnState, DateTimeOffset now)
+    {
+        if (!turnState.ListenRules.Contains(AgentModeRouting.ConversationRule, StringComparer.OrdinalIgnoreCase)) return false;
+        var text = turnState.IncrementalSttSession is { IsAvailable: true } incremental ? incremental.PartialText?.Trim() : null;
+        if (string.IsNullOrEmpty(text)) return false;
+        if (!string.Equals(text, turnState.AgentPartialText, StringComparison.Ordinal))
+        {
+            turnState.AgentPartialText = text;
+            turnState.AgentPartialChangedUtc = now;
+            return false;
+        }
+        return turnState.AgentPartialChangedUtc is { } changed && now - changed >= AgentConversationPause;
     }
 
     private static bool IsAgentConversationMidThought(WebSocketTurnState turnState) =>

@@ -54,6 +54,31 @@ public sealed class ModelEndpointingFinalizationTests
     }
 
     [Fact]
+    public async Task AgentListen_EndsWhenTheWordsStopUnderRoomNoise()
+    {
+        // Prod Dec 3: a TV or fan kept audio "speaking", so "good bye" waited for the 45 s limit.
+        var incremental = new FakeIncrementalSttSession { PartialText = "good bye", IsEndpoint = false };
+        var service = CreateService(incremental, out _);
+        var session = CreateArmedSession(incremental);
+        session.TurnState.ListenHotphrase = false;
+        session.TurnState.ListenRules = [AgentModeRouting.ConversationRule];
+        var idle = new WebSocketMessageEnvelope
+        {
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Text = """{"type":"IDLE"}"""
+        };
+        session.TurnState.LastAudioReceivedUtc = DateTimeOffset.UtcNow;
+        Assert.Empty(await service.HandleIdleAsync(session, idle));
+        Assert.True(session.TurnState.AwaitingTurnCompletion);
+
+        session.TurnState.AgentPartialChangedUtc = DateTimeOffset.UtcNow.AddSeconds(-1.6);
+        session.TurnState.LastAudioReceivedUtc = DateTimeOffset.UtcNow;
+        var replies = await service.HandleIdleAsync(session, idle);
+        var listen = Assert.Single(replies, reply => JsonDocument.Parse(reply.Text!).RootElement.GetProperty("type").GetString() == "LISTEN");
+        using var document = JsonDocument.Parse(listen.Text!);
+        Assert.Equal("good bye", document.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task ConfirmedIndependentSpeechEndpointDoesNotWaitForLegacyAudioByteThreshold()
     {
         var incremental = new FakeIncrementalSttSession

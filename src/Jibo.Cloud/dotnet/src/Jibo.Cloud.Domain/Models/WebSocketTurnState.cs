@@ -36,6 +36,9 @@ public sealed class WebSocketTurnState
     public DateTimeOffset? LastSttErrorUtc { get; set; }
     public DateTimeOffset? FirstAudioReceivedUtc { get; set; }
     public DateTimeOffset? LastAudioReceivedUtc { get; set; }
+    /// <summary>Agent Mode: the streaming transcript last seen and when it last changed (pause detection under room noise).</summary>
+    public string? AgentPartialText { get; set; }
+    public DateTimeOffset? AgentPartialChangedUtc { get; set; }
     public DateTimeOffset? LastAutoFinalizeAttemptUtc { get; set; }
     public TimeSpan? ListenSosTimeout { get; set; }
     public TimeSpan? ListenMaxSpeechTimeout { get; set; }
