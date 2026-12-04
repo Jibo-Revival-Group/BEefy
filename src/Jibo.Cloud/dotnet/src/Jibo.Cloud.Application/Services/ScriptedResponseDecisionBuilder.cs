@@ -245,16 +245,31 @@ internal static class ScriptedResponseDecisionBuilder
         var spokenLine = string.IsNullOrWhiteSpace(selectedReply)
             ? "Let's see if I can spot him."
             : selectedReply;
+        // The original prompt plays the scan between its two lines ("spot him" > scan > "There he is").
+        var original = OriginalSantaTrackerPrompt(resolvedPromptId);
 
         return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
-            ["esml"] =
-                $"<speak>{EscapeXml(spokenLine)} <anim cat='jiboji' filter='{trackerAnim}' nonBlocking='true'/></speak>",
+            ["esml"] = original is not null
+                ? $"<speak>{original}</speak>"
+                : $"<speak>{EscapeXml(spokenLine)} <anim cat='jiboji' filter='{trackerAnim}' nonBlocking='true'/></speak>",
             ["mim_id"] = "RA_JBO_ShowSantaTracker",
             ["mim_type"] = "announcement",
             ["prompt_id"] = resolvedPromptId,
             ["prompt_sub_category"] = "AN"
         };
+    }
+
+    private static string? OriginalSantaTrackerPrompt(string promptId)
+    {
+        if (!NativeConversationResources.Instance.Files.TryGetValue(
+                "packages/skills/resources/mims/chitchat/scripted-responses/RA_JBO_ShowSantaTracker.mim", out var mim))
+            return null;
+        using var document = System.Text.Json.JsonDocument.Parse(mim);
+        foreach (var prompt in document.RootElement.GetProperty("prompts").EnumerateArray())
+            if (prompt.TryGetProperty("prompt_id", out var id) && id.GetString() == promptId)
+                return prompt.GetProperty("prompt").GetString();
+        return null;
     }
 
     private static string ResolveSantaTrackerPromptId(string selectedReply)

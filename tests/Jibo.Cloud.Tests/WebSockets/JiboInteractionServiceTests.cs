@@ -2042,6 +2042,9 @@ public sealed class JiboInteractionServiceTests
         Assert.Contains("santa-scanner", decision.SkillPayload["esml"]?.ToString(), StringComparison.OrdinalIgnoreCase);
         // Jibo reads &apos; aloud ("Let apos s see"), so apostrophes stay literal in spoken ESML
         Assert.DoesNotContain("&apos;", decision.SkillPayload["esml"]?.ToString(), StringComparison.Ordinal);
+        // as in the original MIM: words, then the scan, then the rest of the line
+        Assert.Matches(@"^<speak>[^<]*\w[^<]*<anim cat='jiboji' filter='santa-scanner[^']*'/>\. <break size='0\.5'/> .*\w.*</speak>$",
+            decision.SkillPayload["esml"]?.ToString());
     }
 
     [Theory]
