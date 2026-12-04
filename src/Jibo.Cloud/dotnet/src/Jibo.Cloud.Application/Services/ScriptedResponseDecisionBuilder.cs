@@ -311,7 +311,6 @@ internal static class ScriptedResponseDecisionBuilder
             .Replace("&", "&amp;", StringComparison.Ordinal)
             .Replace("<", "&lt;", StringComparison.Ordinal)
             .Replace(">", "&gt;", StringComparison.Ordinal)
-            .Replace("\"", "&quot;", StringComparison.Ordinal)
-            .Replace("'", "&apos;", StringComparison.Ordinal);
+            .Replace("\"", "&quot;", StringComparison.Ordinal); // never &apos;: Jibo reads it aloud ("Let apos s")
     }
 }

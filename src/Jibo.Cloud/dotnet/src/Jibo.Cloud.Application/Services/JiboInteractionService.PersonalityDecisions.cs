@@ -581,7 +581,7 @@ public sealed partial class JiboInteractionService
         if (_birthdayWished.TryGetValue(key, out var wished) && wished == today) return null;
         _birthdayWished[key] = today;
         var prompt = randomizer.Choose(HappyBirthdayToYouPrompts);
-        return prompt.Replace("${loopMember}", System.Net.WebUtility.HtmlEncode(displayName), StringComparison.Ordinal);
+        return prompt.Replace("${loopMember}", EscapeForEsml(displayName), StringComparison.Ordinal);
     }
 
     // The stock greetings skill's HappyBirthdayToYou.mim prompts, as written.

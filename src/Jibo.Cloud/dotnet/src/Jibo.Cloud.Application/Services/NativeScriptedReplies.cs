@@ -58,7 +58,9 @@ internal static class NativeScriptedReplies
             var esml = Regex.Replace(source, @"\$\{([^}]+)\}", match =>
             {
                 if (values.TryGetValue(match.Groups[1].Value.Trim(), out var value) && value.Length > 0)
-                    return WebUtility.HtmlEncode(value);
+                    // not HtmlEncode: it writes ' as &#39; and é as &#233;, which Jibo reads aloud
+                    return value.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
+                        .Replace(">", "&gt;", StringComparison.Ordinal);
                 unresolved = true; return "";
             });
             if (unresolved) continue;

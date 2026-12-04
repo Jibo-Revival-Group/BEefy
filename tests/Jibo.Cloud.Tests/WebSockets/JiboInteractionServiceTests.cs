@@ -2040,6 +2040,8 @@ public sealed class JiboInteractionServiceTests
             StringComparison.Ordinal);
         Assert.Equal("AN", decision.SkillPayload["prompt_sub_category"]);
         Assert.Contains("santa-scanner", decision.SkillPayload["esml"]?.ToString(), StringComparison.OrdinalIgnoreCase);
+        // Jibo reads &apos; aloud ("Let apos s see"), so apostrophes stay literal in spoken ESML
+        Assert.DoesNotContain("&apos;", decision.SkillPayload["esml"]?.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
