@@ -535,11 +535,11 @@ internal static class ChitchatStateMachine
         var trimmedReply = replyText.Trim();
         var firstSentenceEnd = trimmedReply.IndexOfAny(['.', '!', '?']);
         if (firstSentenceEnd <= 0)
-            return $"{trimmedReply}, {trimmedName}.";
+            return $"{trimmedReply} {trimmedName}.";
 
         return firstSentenceEnd == trimmedReply.Length - 1
-            ? $"{trimmedReply[..firstSentenceEnd]}, {trimmedName}."
-            : $"{trimmedReply[..firstSentenceEnd]}, {trimmedName}{trimmedReply[firstSentenceEnd..]}";
+            ? $"{trimmedReply[..firstSentenceEnd]} {trimmedName}."
+            : $"{trimmedReply[..firstSentenceEnd]} {trimmedName}{trimmedReply[firstSentenceEnd..]}";
     }
 
     private static bool ConditionMatches(string? condition, IReadOnlyList<string> emotionVariants)

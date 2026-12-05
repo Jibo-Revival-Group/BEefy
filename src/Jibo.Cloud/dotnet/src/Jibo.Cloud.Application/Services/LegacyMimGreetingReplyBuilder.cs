@@ -92,7 +92,7 @@ internal static class LegacyMimGreetingReplyBuilder
 
     private static string GetReactiveGreetingFallback(string greetingIntent, string? displayName)
     {
-        var namePrefix = string.IsNullOrWhiteSpace(displayName) ? string.Empty : $", {displayName}";
+        var namePrefix = string.IsNullOrWhiteSpace(displayName) ? string.Empty : $" {displayName}"; // no comma before a name: TTS pauses there, the original MIMs never do ("Goodbye ${loopMember}.")
 
         return greetingIntent switch
         {
@@ -102,7 +102,7 @@ internal static class LegacyMimGreetingReplyBuilder
             "good_night" => $"Good night{namePrefix}. Sleep well.",
             "welcome_back" => string.IsNullOrWhiteSpace(displayName)
                 ? "Welcome back. It is good to see you."
-                : $"Welcome back, {displayName}. It is good to see you.",
+                : $"Welcome back {displayName}. It is good to see you.",
             _ => $"Hello{namePrefix}. It is nice to see you."
         };
     }

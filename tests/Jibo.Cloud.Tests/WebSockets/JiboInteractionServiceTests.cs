@@ -789,7 +789,7 @@ public sealed class JiboInteractionServiceTests
         });
 
         Assert.Equal("proactive_greeting", decision.IntentName);
-        Assert.Contains("Good morning, Jake", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Good morning Jake.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("welcome back", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -827,7 +827,7 @@ public sealed class JiboInteractionServiceTests
         });
 
         Assert.Equal("proactive_greeting", decision.IntentName);
-        Assert.Contains("Welcome back, Jake", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Welcome back Jake.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("again", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -1821,7 +1821,7 @@ public sealed class JiboInteractionServiceTests
         });
 
         Assert.Equal("how_are_you", decision.IntentName);
-        Assert.Equal("All systems are go, Jake.", decision.ReplyText);
+        Assert.Equal("All systems are go Jake.", decision.ReplyText);
     }
 
     [Fact]

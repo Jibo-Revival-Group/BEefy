@@ -295,7 +295,7 @@ public sealed partial class JiboInteractionService
             ? BuildProactiveGreetingReply(turn, presence, displayName, referenceLocalTime)
             : string.IsNullOrWhiteSpace(displayName)
                 ? $"{specialGreeting.Prefix}. I am glad to see you."
-                : $"{specialGreeting.Prefix}, {displayName}. It is nice to celebrate with you.";
+                : $"{specialGreeting.Prefix} {displayName}. It is nice to celebrate with you.";
         RecordGreetingPresence(turn, presence, route, intentName, displayName, true);
         return new JiboInteractionDecision(
             intentName,
@@ -535,11 +535,11 @@ public sealed partial class JiboInteractionService
         if (string.Equals(greetingPrefix, "Welcome back", StringComparison.OrdinalIgnoreCase))
             return string.IsNullOrWhiteSpace(displayName)
                 ? "Welcome back. I am glad to see you again."
-                : $"Welcome back, {displayName}. I am glad to see you again.";
+                : $"Welcome back {displayName}. I am glad to see you again.";
 
         return string.IsNullOrWhiteSpace(displayName)
             ? $"{greetingPrefix}. I am glad to see you."
-            : $"{greetingPrefix}, {displayName}. It is great to see you.";
+            : $"{greetingPrefix} {displayName}. It is great to see you.";
     }
 
     private static string ResolveProactiveGreetingPrefix(
