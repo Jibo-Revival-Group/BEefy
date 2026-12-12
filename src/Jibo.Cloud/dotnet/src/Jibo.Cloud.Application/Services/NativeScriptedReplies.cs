@@ -38,7 +38,9 @@ internal static class NativeScriptedReplies
         var values = parsed.Entities.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "", StringComparer.OrdinalIgnoreCase);
         values["speaker"] = speaker ?? "";
         values["speaker.firstName"] = speaker ?? "";
-        values["referent"] = parsed.Entities.GetValueOrDefault("GivenName")?.ToString() ?? speaker ?? "";
+        // A detected loop member (NativeLoopMemberDetector) is named as the loop knows them.
+        values["referent"] = parsed.Entities.GetValueOrDefault("given-name")?.ToString()
+            ?? parsed.Entities.GetValueOrDefault("GivenName")?.ToString() ?? speaker ?? "";
         values["dt.day"] = time.DayOfWeek.ToString(); values["dt.date"] = time.ToString("MMMM d");
         values["dt.dayOfYear"] = time.DayOfYear.ToString();
         values["skill.dice.a"] = diceA.ToString(); values["skill.dice.b"] = diceB.ToString();
@@ -49,6 +51,7 @@ internal static class NativeScriptedReplies
         context = context with { Emotion = values.GetValueOrDefault("jibo.emotion")
             ?? NativeConversationValue.Read(turn.Attributes, ChitchatStateMachine.EmotionMetadataKey)?.ToString() };
         var choices = new List<(string Esml, string? PromptId, string? Rule)>();
+        var partial = new List<(string Esml, string? PromptId, string? Rule)>();
         foreach (var prompt in document.GetProperty("prompts").EnumerateArray())
         {
             var condition = prompt.TryGetProperty("condition", out var c) ? c.GetString() : null;
@@ -63,10 +66,13 @@ internal static class NativeScriptedReplies
                         .Replace(">", "&gt;", StringComparison.Ordinal);
                 unresolved = true; return "";
             });
-            if (unresolved) continue;
-            choices.Add((esml, prompt.TryGetProperty("prompt_id", out var promptId) ? promptId.GetString() : null,
+            (unresolved ? partial : choices).Add((esml, prompt.TryGetProperty("prompt_id", out var promptId) ? promptId.GetString() : null,
                 document.TryGetProperty("rule_name", out var rule) ? rule.GetString() : null));
         }
+        // Pegasus (baseskill Slimmer.generatePlay) filters prompts only by their condition and then fills the template
+        // whatever is missing; it never falls back for an unknown name. Prefer fully filled lines, else speak a
+        // condition-valid line without the missing name ("happy birthday dear ...", with nobody recognised).
+        if (choices.Count == 0) choices = partial;
         if (choices.Count == 0)
         {
             if (id == "CC_Fallback") return ChitchatStateMachine.BuildNotUnderstoodDecision(turn.NormalizedTranscript ?? turn.RawTranscript ?? "");

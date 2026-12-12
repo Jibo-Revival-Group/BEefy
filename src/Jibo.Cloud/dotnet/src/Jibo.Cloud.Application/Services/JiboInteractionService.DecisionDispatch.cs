@@ -61,8 +61,6 @@ public sealed partial class JiboInteractionService
             or "RA_JBO_Traffic"
             // Real spelling, and the date-aware birthday thanks 5x1 answers itself.
             or "JBO_HowDoYouSpell" or "RN_HappyBirthdayToJibo"
-            // Every line of the original song needs a recognised speaker; with nobody recognised it fell back to "I don't know".
-            or "RI_JBO_KnowsHappyBirthdaySong"
             // 5x1 already plays these same original lines under its own intent names.
             or "JBO_WhatDoYouWant" or "RI_JBO_HasFriends" or "RI_JBO_IsFriendsWithUser" or "RI_JBO_CanSee"
             or "RI_JBO_CanTalk" or "RI_JBO_CanHear" || mim.StartsWith("RA_JBO_Sing", StringComparison.Ordinal)) return false;
