@@ -31,7 +31,10 @@ public sealed class NativeCommandRegistry
                     intent.TryGetProperty("entities", out var constraints) ? constraints.Clone() : default,
                     intent.TryGetProperty("memo", out var memo) ? memo.Clone() : default));
         }
-        Commands = commands;
+        // Pegasus hub lists its cloud skills before the robot's be-skills (hub/resources/skills/skills-local.json) and
+        // IRDecisionMaker.getDecisions sorts stably by weight, so on a tie the cloud skill wins: "meet peter" (enrollment,
+        // style=RequestToMeet) is chitchat's RA_JBO_MeetNonLM, not @be/introductions.
+        Commands = commands.OrderBy(c => c.OnRobot).ToList();
         ClassifierCommands = commands.Where(c => c.OnRobot && !RequiresCommandEntities(c.Intent)
             && (c.Constraints.ValueKind != JsonValueKind.Array || c.Constraints.EnumerateArray().All(e => e.GetProperty("name").GetString() == "skill")))
             .DistinctBy(c => (c.Skill, c.Intent)).ToDictionary(c => "native/" + c.Skill[4..] + "/" + c.Intent, c => c, StringComparer.Ordinal);

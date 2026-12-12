@@ -114,7 +114,12 @@ public sealed class NativeGrammar
                 // OI_OTHER_IsTerrible, not KU_IDontLikeThing; plain "are you able to play curling" keeps KU_AreYouAbleTo).
                 if (candidateScore < score || candidateScore == score
                     && !(grammar == bestGrammar && (!Answered(StringValue(best!.Values, "intent")) && Answered(intent)
-                        || LosesTies(best) && !LosesTies(state)))) continue;
+                        || LosesTies(best) && !LosesTies(state))
+                        // The cloud's launch parse had no robot global commands (pegasus robust-parser rules_fst/launch.fst;
+                        // globals/*.fst are separate), so a launch rule naming the sentence word for word wins the tie: "i am
+                        // here" is RN_IAmHere, not overHere ("its time for bed go to sleep" ties on wildcards and stays sleep).
+                        || state.Cost == 0 && bestGrammar!.Name.StartsWith("globals/", StringComparison.Ordinal)
+                            && !grammar.Name.StartsWith("globals/", StringComparison.Ordinal))) continue;
                 best = state; bestGrammar = grammar; score = candidateScore;
             }
         }

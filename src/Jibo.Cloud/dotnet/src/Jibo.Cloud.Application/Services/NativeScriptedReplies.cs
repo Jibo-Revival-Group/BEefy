@@ -52,22 +52,34 @@ internal static class NativeScriptedReplies
             ?? NativeConversationValue.Read(turn.Attributes, ChitchatStateMachine.EmotionMetadataKey)?.ToString() };
         var choices = new List<(string Esml, string? PromptId, string? Rule)>();
         var partial = new List<(string Esml, string? PromptId, string? Rule)>();
-        foreach (var prompt in document.GetProperty("prompts").EnumerateArray())
+        void Collect()
         {
-            var condition = prompt.TryGetProperty("condition", out var c) ? c.GetString() : null;
-            if (!NativePromptContext.Matches(condition, values, context)) continue;
-            var source = prompt.GetProperty("prompt").GetString() ?? "";
-            var unresolved = false;
-            var esml = Regex.Replace(source, @"\$\{([^}]+)\}", match =>
+            foreach (var prompt in document.GetProperty("prompts").EnumerateArray())
             {
-                if (values.TryGetValue(match.Groups[1].Value.Trim(), out var value) && value.Length > 0)
-                    // not HtmlEncode: it writes ' as &#39; and é as &#233;, which Jibo reads aloud
-                    return value.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
-                        .Replace(">", "&gt;", StringComparison.Ordinal);
-                unresolved = true; return "";
-            });
-            (unresolved ? partial : choices).Add((esml, prompt.TryGetProperty("prompt_id", out var promptId) ? promptId.GetString() : null,
-                document.TryGetProperty("rule_name", out var rule) ? rule.GetString() : null));
+                var condition = prompt.TryGetProperty("condition", out var c) ? c.GetString() : null;
+                if (!NativePromptContext.Matches(condition, values, context)) continue;
+                var source = prompt.GetProperty("prompt").GetString() ?? "";
+                var unresolved = false;
+                var esml = Regex.Replace(source, @"\$\{([^}]+)\}", match =>
+                {
+                    if (values.TryGetValue(match.Groups[1].Value.Trim(), out var value) && value.Length > 0)
+                        // not HtmlEncode: it writes ' as &#39; and é as &#233;, which Jibo reads aloud
+                        return value.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
+                            .Replace(">", "&gt;", StringComparison.Ordinal);
+                    unresolved = true; return "";
+                });
+                (unresolved ? partial : choices).Add((esml, prompt.TryGetProperty("prompt_id", out var promptId) ? promptId.GetString() : null,
+                    document.TryGetProperty("rule_name", out var rule) ? rule.GetString() : null));
+            }
+        }
+        Collect();
+        // "how old are you", "what's your sign", "are you a gemini": every original line needs Jibo's birthdate, which only
+        // robots whose loop names their robot member send (loop.jibo); without it 5x1's first power-on date fills them.
+        if (choices.Count == 0 && !values.ContainsKey("jibo.birthdate"))
+        {
+            NativePromptContext.Born(values, "jibo", new DateTimeOffset(OpenJiboCloudBuildInfo.PersonaBirthday, TimeOnly.MinValue, TimeSpan.Zero), time);
+            partial.Clear();
+            Collect();
         }
         // Pegasus (baseskill Slimmer.generatePlay) filters prompts only by their condition and then fills the template
         // whatever is missing; it never falls back for an unknown name. Prefer fully filled lines, else speak a
