@@ -145,7 +145,8 @@ internal static class LegacyMimConditionEvaluator
     private static string Normalize(string? condition) =>
         string.IsNullOrWhiteSpace(condition)
             ? string.Empty
-            : condition.Trim()
+            // JavaScript ignores the spaces in `jibo.emotion == "PLEASED"` (RI_JBO_IsHappy); the atoms below are written without them.
+            : System.Text.RegularExpressions.Regex.Replace(condition.Trim(), @"\s*(===|==)\s*", "$1")
                 .Replace(" && ", "&&", StringComparison.Ordinal)
                 .Replace(" || ", "||", StringComparison.Ordinal);
 }
