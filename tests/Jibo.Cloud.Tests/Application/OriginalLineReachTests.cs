@@ -30,6 +30,8 @@ public sealed class OriginalLineReachTests
     [InlineData("how do i set up personal report", "SUP_SKILL_PersonalReportHowSetUp")]
     [InlineData("what present do you want for your birthday", "RI_JBO_WhatGiftWantsJiboBirthday")]
     [InlineData("what are you doing next year", "RI_JBO_PlansForFutureTimes")]
+    [InlineData("do you want some pretzels", "RI_JBO_Wants_SS_FoodGeneral")]     // "SomeFoodGeneral" named from the lists
+    [InlineData("sing happy birthday for me", "RI_JBO_KnowsHappyBirthdaySong")]     // sung without a recognised name
     public async Task OriginalLineAnswers(string transcript, string mim)
     {
         var decision = await Decide(transcript);
@@ -48,6 +50,34 @@ public sealed class OriginalLineReachTests
     {
         Assert.Equal(intent, (await Decide(transcript)).IntentName);
     }
+
+    [Fact]
+    public void ListPlaceholderIsNamedFromTheSemiSpecificLists()
+    {
+        // The grammar tags Zodiac='SomeZodiac'; the original parser's fallback NLU named the sign from the same lists.
+        Assert.Equal("Sagittarius", NativeGrammar.Instance.Parse("are you a sagittarius", ["launch"], [])!.Entities["Zodiac"]);
+    }
+
+    [Fact]
+    public async Task NamedLoopMemberGetsTheLoopMemberLine()
+    {
+        // pegasus LoopMemberDetector: a loop member named in the sentence becomes loopMemberReferent.
+        var turn = new TurnContext
+        {
+            RawTranscript = "do you know amber", NormalizedTranscript = "do you know amber",
+            Attributes = new Dictionary<string, object?> { ["context"] = """
+                {"data":{"runtime":{"loop":{"owner":"p1","users":[{"id":"p1","firstName":"Amber","lastName":"Lee","phoneticName":"Amber"}]}}}}
+                """ }
+        };
+        var decision = await Service().BuildDecisionAsync(turn);
+
+        Assert.Equal("USR_WhoIsLoopMember", decision.SkillPayload is { } payload && payload.TryGetValue("mim_id", out var id) ? id as string : null);
+        Assert.Contains("Amber", decision.ReplyText);
+    }
+
+    private static JiboInteractionService Service() => new(
+        new JiboExperienceContentCache(new InMemoryJiboExperienceContentRepository()),
+        new FirstItemRandomizer(), new InMemoryPersonalMemoryStore());
 
     private static Task<JiboInteractionDecision> Decide(string transcript) => new JiboInteractionService(
             new JiboExperienceContentCache(new InMemoryJiboExperienceContentRepository()),

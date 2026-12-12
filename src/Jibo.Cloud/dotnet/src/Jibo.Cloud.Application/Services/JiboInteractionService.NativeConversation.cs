@@ -46,6 +46,7 @@ public sealed partial class JiboInteractionService
             // The mim_thanks global only closes a MIM's own listen; a plain "thank you" is chitchat (RN_ThanksJibo).
             if (!isSkillOwnedListen && parsed?.Intent == "thanks")
                 parsed = NativeGrammar.Instance.Parse(transcript, ["chitchat/launch"], names) ?? parsed;
+            if (parsed is not null && !isSkillOwnedListen) parsed = NativeLoopMemberDetector.Detect(parsed, transcript, turn);
         }
         if (parsed is null) return emotion;
         if (isSkillOwnedListen)
