@@ -115,8 +115,9 @@ public sealed class NativeGrammar
         if (best is null || bestGrammar is null) return launch ? AreYouAThing(words) : null;
         if (launch && StringValue(best.Values, "intent") == "idle" && AreYouAThing(words) is { } thingResult) return thingResult;
         var entities = best.Values.Where(p => !p.Key.StartsWith('_') && p.Key != "intent" && p.Key != "priority" && p.Value is not Dictionary<string, object?>)
-            .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-        var resultIntent = StringValue(best.Values, "intent") ?? "";
+            // Some grammar tags carry a stray space ("whyDidJiboAction ", "JiboBirth "), which the manifest never matches.
+            .ToDictionary(p => p.Key, p => p.Value is string s ? s.Trim() : p.Value, StringComparer.Ordinal);
+        var resultIntent = StringValue(best.Values, "intent")?.Trim() ?? "";
         var resultSkill = StringValue(best.Values, "skill");
         if (resultSkill is not null) entities["skill"] = resultSkill;
         if (resultIntent == "isJiboDescriptor" && entities.TryGetValue("GeneralDescriptor", out var descriptor))
