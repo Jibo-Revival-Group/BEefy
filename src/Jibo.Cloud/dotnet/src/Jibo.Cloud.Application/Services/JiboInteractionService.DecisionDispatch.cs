@@ -34,23 +34,26 @@ public sealed partial class JiboInteractionService
         "birthday_celebration", "spell_word", "goodbye", "current_location"
     };
 
-    private static bool OriginalLineBeatsQuickMatch(string semanticIntent, string lowered, JiboExperienceCatalog catalog)
+    // Zane (Dec 12 2026): these answer like the original Jibo whenever the original grammar has a line for the sentence:
+    // favorites, holidays and seasons, dance, spinning, Christmas songs, nevermind, Jibo's birthday, how are you and a
+    // few persona questions. The line's own <anim> does the dance or the twirl, as it did on the original.
+    private static readonly HashSet<string> OriginalPersonaIntents = new(StringComparer.Ordinal)
+    {
+        "dance", "dance_question", "robot_can_dance", "stop", "turn_around", "robot_birthday", "robot_sing_christmas_song",
+        "robot_knowledge", "robot_can_get_tired", "robot_is_curious", "robot_how_do_you_work", "how_are_you", "robot_identity"
+    };
+
+    private static bool IsOriginalPersonaIntent(string intent) => OriginalPersonaIntents.Contains(intent)
+        || intent.StartsWith("robot_favorite_", StringComparison.Ordinal) || intent.StartsWith("robot_least_favorite_", StringComparison.Ordinal)
+        || intent.StartsWith("robot_likes_", StringComparison.Ordinal) || intent.StartsWith("seasonal_", StringComparison.Ordinal);
+
+    private static bool OriginalLineBeatsQuickMatch(string semanticIntent, string lowered)
     {
         var parsed = NativeGrammar.Instance.Parse(lowered, ["launch"], []);
-        // "what are you doing for halloween" (RI_JBO_PlansForHalloween), "what are you doing tomorrow"
-        // (RI_JBO_PlansForFutureTimes) and "did you have a good christmas" (RI_JBO_HowIsChristmas) name a holiday or a
-        // time to come; plain "what are you up to", "what have you been up to" and "happy holidays" stay 5x1's. So does
-        // the birthday date, but not "what do you want for your birthday".
-        var holidayLine = semanticIntent switch
-        {
-            "robot_what_do_you_like_to_do" => parsed?.Entities.ContainsKey("Holiday") == true
-                || parsed?.Intent == "doesJiboHavePlansForEvent" && parsed.Entities.GetValueOrDefault("Timeframe") as string is not "Now",
-            "robot_birthday" => parsed?.Entities.ContainsKey("Holiday") == true && parsed.Intent != "whenIsEvent",
-            "seasonal_holiday_greeting" => parsed?.Intent == "howIsTimeframe",
-            // "what should i do for the tony awards" when 5x1's seasonal advice has no line for it
-            _ => semanticIntent.StartsWith("seasonal_advice:", StringComparison.Ordinal)
-                 && !SeasonalHolidayRouteBuilder.HasSeasonalAdvice(semanticIntent, catalog)
-        };
+        // "what are you doing for halloween" (RI_JBO_PlansForHalloween) and "what are you doing tomorrow"
+        // (RI_JBO_PlansForFutureTimes) name a holiday or a time to come; plain "what are you up to" stays 5x1's.
+        var holidayLine = semanticIntent == "robot_what_do_you_like_to_do" && (parsed?.Entities.ContainsKey("Holiday") == true
+            || parsed?.Intent == "doesJiboHavePlansForEvent" && parsed.Entities.GetValueOrDefault("Timeframe") as string is not "Now");
         // A plans or past-activity question about a holiday or another named time ("what did you do for easter", "what were
         // you doing yesterday": JBO_WhatDidYouDo) has its own original line, whichever robot_ matcher caught it; open
         // "what did you do" / "what have you been up to" (RecentPast, Day) stay 5x1's.
@@ -59,19 +62,34 @@ public sealed partial class JiboInteractionService
             && (parsed.Entities.ContainsKey("Holiday") && parsed.Intent is "doesJiboHavePlansForEvent" or "whatDidJiboAction"
                 || parsed.Intent == "doesJiboHavePlansForEvent" && timeframe is not (null or "Now")
                 || parsed.Intent == "whatDidJiboAction" && timeframe == "Past");
-        if (!QuickChitchatIntents.Contains(semanticIntent) && !holidayLine && !plansLine) return false;
+        var persona = IsOriginalPersonaIntent(semanticIntent);
+        if (!QuickChitchatIntents.Contains(semanticIntent) && !holidayLine && !plansLine && !persona
+            && semanticIntent is not ("measurement_conversion" or "robot_what_it_is_like_being_a_robot")) return false;
         var entry = parsed is null ? null : NativeCommandRegistry.Instance.Resolve(parsed);
+        var mim = entry?.Memo.ValueKind == System.Text.Json.JsonValueKind.Object && entry.Memo.TryGetProperty("mim", out var id)
+            ? id.GetString() ?? "" : "";
+        // A known-unknown (KU_*: "I haven't learned a dislike for that") says less than 5x1's own answer.
+        if (persona && mim.StartsWith("KU_", StringComparison.Ordinal)) return false;
+        if (persona && (mim == "PR_Nevermind" && semanticIntent == "stop"
+                // "how are you doing": the original mood answer (RN_WhatAreYouFeeling) for Jibo's current emotion
+                || semanticIntent is "how_are_you" or "robot_identity" && NativeConversationResources.Instance.Files.ContainsKey(
+                    "packages/skills/resources/mims/chitchat/emotion-responses/" + mim + ".mim")))
+            return true;
         if (!IsScriptedChitchatMim(entry)) return false;
-        var mim = entry!.Memo.GetProperty("mim").GetString()!;
-        // Generic catch-alls, the @be/joke skill (it has the original jokes) and songs 5x1 can really play stay 5x1's.
+        // CES questions have the original Jibo's own CES facts (JF_*), whichever matcher caught the words.
+        if (mim.StartsWith("JF_", StringComparison.Ordinal)) return true;
+        if (semanticIntent is "measurement_conversion" or "robot_what_it_is_like_being_a_robot") return false;
+        // Generic catch-alls, real features and songs 5x1 can really play stay 5x1's; so does the favorite TV show.
         if (mim is "CC_Fallback" or "KU_AreYouAbleTo" or "KU_DoYouHaveThing" or "KU_DoYouWantThing" or "KU_DoYouLike"
-            or "KU_WhatIsYourFavorite" or "KU_WhoIsYourFavorite" or "RA_JBO_TellAJoke" or "RA_JBO_Calendar"
-            or "RA_JBO_Traffic"
+            or "KU_WhatIsYourFavorite" or "KU_WhoIsYourFavorite" or "RA_JBO_Calendar" or "RA_JBO_Traffic"
             // Real spelling, and the date-aware birthday thanks 5x1 answers itself.
-            or "JBO_HowDoYouSpell" or "RN_HappyBirthdayToJibo"
+            or "JBO_HowDoYouSpell" or "RN_HappyBirthdayToJibo" or "RI_JBO_HasFavoriteTVShow"
             // 5x1 already plays these same original lines under its own intent names.
             or "JBO_WhatDoYouWant" or "RI_JBO_HasFriends" or "RI_JBO_IsFriendsWithUser" or "RI_JBO_CanSee"
-            or "RI_JBO_CanTalk" or "RI_JBO_CanHear" || mim.StartsWith("RA_JBO_Sing", StringComparison.Ordinal)) return false;
+            or "RI_JBO_CanTalk" or "RI_JBO_CanHear"
+            || mim.StartsWith("RA_JBO_Sing", StringComparison.Ordinal) && semanticIntent != "robot_sing_christmas_song"
+            // 5x1 already sings these original song MIMs, split for the robot's speech length.
+            || semanticIntent == "robot_sing_christmas_song" && SingingDecisionBuilder.HolidayMimIds.Contains(mim)) return false;
         return true;
     }
 
@@ -236,13 +254,14 @@ public sealed partial class JiboInteractionService
         // 5x1's quick matchers catch words like "lonely", "joke", "football" or "meet"; when the original grammar
         // has its own scripted line for the whole sentence ("are you lonely", "knock knock", "do you like sports",
         // "meet my cat"), that original line answers instead.
-        if (!isYesNoTurn && !isSkillOwnedListen && !isTimerValueTurn && !isAlarmValueTurn &&
+        string? quickIntent = null;
+        if (!isYesNoTurn && !isSkillOwnedListen && !isTimerValueTurn && !isAlarmValueTurn && string.IsNullOrWhiteSpace(clientIntent) &&
             // The original location lines need the robot's city (`!!location.city`); without it 5x1 still names a place.
             (semanticIntent != "current_location" || TryGetContextRuntime(turn, out var runtime)
                 && runtime.TryGetProperty("location", out var location) && location.ValueKind == System.Text.Json.JsonValueKind.Object
                 && TryReadStringProperty(location, "city") is not null) &&
-            OriginalLineBeatsQuickMatch(semanticIntent, lowered, catalog))
-            semanticIntent = "chat";
+            OriginalLineBeatsQuickMatch(semanticIntent, lowered))
+            (quickIntent, semanticIntent) = (semanticIntent, "chat");
 
         // Phrases Hue also understands go to Home Assistant unless this robot recently answered that it
         // isn't paired; then (or without HA on this server) they stay with the native Hue skill.
@@ -282,7 +301,7 @@ public sealed partial class JiboInteractionService
         var executableNative = nativeEntry is { OnRobot: true } registeredNative
             && registeredNative.Skill is "@be/hue-control" or "@be/exercise" or "@be/circuit-saver" or "@be/friendly-tips"
                 or "@be/tutorial" or "@be/ifttt" or "@be/surprises-ota" or "@be/who-am-i" or "@be/main-menu";
-        if (semanticIntent == "chat" && !executableNative && !isYesNoTurn && !isSkillOwnedListen &&
+        if (semanticIntent == "chat" && quickIntent is null && !executableNative && !isYesNoTurn && !isSkillOwnedListen &&
             !isTimerValueTurn && !isAlarmValueTurn && !SkillListenOwnership.IsCloudOwnedFollowUp(turn) &&
             turn.InputMode is not (TurnInputMode.DirectText or TurnInputMode.System))
         {
@@ -303,6 +322,8 @@ public sealed partial class JiboInteractionService
                 lowered = transcript.ToLowerInvariant();
                 semanticIntent = accepted.Intent;
                 turn = WithModelCorrectedTranscript(turn, transcript);
+                if (string.IsNullOrWhiteSpace(clientIntent) && OriginalLineBeatsQuickMatch(semanticIntent, lowered))
+                    (quickIntent, semanticIntent) = (semanticIntent, "chat");
             }
         }
 
@@ -310,6 +331,11 @@ public sealed partial class JiboInteractionService
         if (colorReply is not null) return colorReply;
         var nativeDecision = await TryBuildNativeConversationDecisionAsync(turn, transcript, semanticIntent, catalog,
             clientEntities, clientIntent, clientRules, listenRules, isSkillOwnedListen, isYesNoTurn, cancellationToken);
+        // An original line that can't play here (every prompt needs Jibo's birthdate, or no listed category has a line)
+        // leaves the quick matcher's own answer.
+        if (quickIntent is not null && (nativeDecision is null
+                || nativeDecision.SkillPayload?.TryGetValue("mim_id", out var nativeMim) == true && nativeMim as string == "CC_Fallback"))
+            (semanticIntent, nativeDecision) = (quickIntent, null);
         if (nativeDecision is not null) return nativeDecision;
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -798,13 +824,7 @@ public sealed partial class JiboInteractionService
             "request_sneeze" => BuildSneezeDecision(catalog),
             "robot_age" => BuildRobotAgeDecision(turn, catalog, referenceLocalTime, "robot_age"),
             "robot_birthday" => BuildRobotBirthdayDecision(turn),
-            "robot_how_do_you_work" => BuildScriptedPersonalityDecision(
-                catalog,
-                "robot_how_do_you_work",
-                "community's work",
-                "care for me",
-                "catch up",
-                "seven years"),
+            "robot_how_do_you_work" => BuildOriginalMimDecision(turn, catalog, "JBO_HowDoYouWork"),
             "robot_what_do_you_eat" => BuildScriptedPersonalityDecision(
                 catalog,
                 "robot_what_do_you_eat",
@@ -1175,7 +1195,6 @@ public sealed partial class JiboInteractionService
             "robot_favorite_thing" => BuildScriptedPersonalityDecision(
                 catalog,
                 "robot_favorite_thing",
-                "people in my loop",
                 "definitely say people",
                 "people like you are definitely my favorite thing",
                 "electricity and people",

@@ -101,7 +101,6 @@ public sealed partial class JiboInteractionService
             case "example-skill":
                 return new(parsed.Intent, "SLIM: 'Node1' MEMO: 'SomeThing' SLIM: 'Node2' MEMO: 'SomeThing' SLIM: 'Node3' MEMO: 'SomeThing'", "example-skill");
             case "chitchat-skill":
-                entry = WithPastTenseLine(entry, transcript);
                 var scripted = NativeScriptedReplies.Build(entry, parsed, turn, catalog, randomizer,
                     ResolvePreferredGreetingName(turn, ResolveGreetingPresenceProfile(turn)), TryResolveReferenceLocalTime(turn));
                 // A mood MIM with no line for the current mood ("are you pleased") keeps the mood shortcut's answer.
@@ -134,22 +133,6 @@ public sealed partial class JiboInteractionService
         if (parsed.Intent == "repeat") return Repeat();
         return Task.FromResult(result);
         async Task<JiboInteractionDecision?> Repeat() => await BuildRepeatLastCommandDecisionAsync(turn, cancellationToken);
-    }
-
-    // "did you like the Super Bowl": the robot's final chitchat MIMs have past-tense lines (RI_JBO_LikedSuperBowl,
-    // dated for before and after the event) beside the present-tense ones the manifest names.
-    private static NativeCommandRegistration WithPastTenseLine(NativeCommandRegistration entry, string transcript)
-    {
-        if (entry.Intent != "didJiboLikeThing" || entry.Memo.ValueKind != JsonValueKind.Object ||
-            !entry.Memo.TryGetProperty("mim", out var mim) || mim.GetString() is not { } id ||
-            !id.StartsWith("RI_JBO_Likes", StringComparison.Ordinal) ||
-            !System.Text.RegularExpressions.Regex.IsMatch(transcript, @"^\s*did(?:n't| not)? you (?:\w+ )?(?:like|enjoy|love)\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return entry;
-        var liked = "RI_JBO_Liked" + id["RI_JBO_Likes".Length..];
-        if (!NativeConversationResources.Instance.Files.ContainsKey(
-                "packages/skills/resources/mims/chitchat/scripted-responses/" + liked + ".mim")) return entry;
-        using var memo = JsonDocument.Parse(JsonSerializer.Serialize(new { mim = liked, type = "ScriptedResponse" }));
-        return entry with { Memo = memo.RootElement.Clone() };
     }
 
     // The mood route ("are you lonely", "you seem worried") speaks the original line for that question, picked by

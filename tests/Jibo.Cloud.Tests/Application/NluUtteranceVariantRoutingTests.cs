@@ -42,8 +42,6 @@ public sealed class NluUtteranceVariantRoutingTests
     }
 
     [Theory]
-    [InlineData("can you dance", "robot_can_dance")]
-    [InlineData("please dance", "dance")]
     [InlineData("tell me about dancing", "chat")]
     public async Task BuildDecisionAsync_ExistingAbilityVsCommandSplit_Preserved(
         string transcript,

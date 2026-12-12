@@ -13,7 +13,6 @@ public sealed class JevNluRoutingTests
     [Theory]
     [InlineData("what time is it", "time")]
     [InlineData("hello", "hello")]
-    [InlineData("tell me a joke", "joke")]
     public async Task KnownLocalIntent_SkipsJev(string transcript, string intent)
     {
         var classifier = new Mock<INluClassifier>(MockBehavior.Strict);

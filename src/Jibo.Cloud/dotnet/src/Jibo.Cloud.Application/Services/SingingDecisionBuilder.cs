@@ -56,7 +56,7 @@ internal static class SingingDecisionBuilder
                     intent, context, null, mimId, [], out var selection)) return;
             var selected = selection!;
             var original = catalog.MimReplies[mimId].First(reply => reply.PromptId == selected.PromptId);
-            var root = XElement.Parse($"<speak>{original.OriginalEsml ?? selected.ReplyText}</speak>");
+            var root = XElement.Parse($"<speak>{original.OriginalEsml ?? selected.ReplyText}</speak>", LoadOptions.PreserveWhitespace);
             var nodes = root.Nodes().ToArray();
             if (songOnly)
             {
@@ -78,7 +78,7 @@ internal static class SingingDecisionBuilder
                 // Split only between complete top-level nodes: all original
                 // pitch, duration, phoneme and style markup stays intact.
                 chunk.Append(markup);
-                spokenText.Append(node is XElement element ? element.Value : ((XText)node).Value);
+                spokenText.Append(markup);
             }
             Flush();
             spokenText.Append(' ');
@@ -112,7 +112,8 @@ internal static class SingingDecisionBuilder
             return new JiboInteractionDecision(intent, "I don't have a song ready right now.",
                 ContextUpdates: ScriptedResponseDecisionBuilder.BuildScriptedResponseContextUpdates());
 
-        return new JiboInteractionDecision(intent, spokenText.ToString().Trim(), "chitchat-skill",
+        // Tags become word breaks: "Jingle Bells</pitch> <pitch>Jingle", "star.<break/>How".
+        return new JiboInteractionDecision(intent, LegacyMimPromptNormalizer.Normalize(spokenText.ToString(), false).Text, "chitchat-skill",
             new Dictionary<string, object?>
             {
                 ["esml"] = prompts[0].Esml,

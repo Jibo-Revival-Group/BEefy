@@ -306,7 +306,6 @@ internal static class ChitchatStateMachine
                     catalog,
                     randomizer,
                     "robot_favorite_thing",
-                        "people in my loop",
                         "definitely say people",
                         "people like you are definitely my favorite thing",
                         "electricity and people",

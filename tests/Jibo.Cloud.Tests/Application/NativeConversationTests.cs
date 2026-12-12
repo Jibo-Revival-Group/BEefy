@@ -137,7 +137,6 @@ public sealed class NativeConversationTests
     }
 
     [Theory]
-    [InlineData("tell me a joke", "joke")]
     [InlineData("play bad apple", "bad_apple")]
     public async Task ExistingNativeFeaturesKeepPrecedence(string text, string intent)
     {

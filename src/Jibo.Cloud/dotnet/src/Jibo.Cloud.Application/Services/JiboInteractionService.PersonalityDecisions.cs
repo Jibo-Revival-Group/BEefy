@@ -806,19 +806,30 @@ public sealed partial class JiboInteractionService
             ContextUpdates: ScriptedResponseDecisionBuilder.BuildScriptedResponseContextUpdates());
     }
 
+    // An original chitchat MIM's own lines, for a phrasing the grammar doesn't parse ("what does jibo do"); the catalog's
+    // JBO_HowDoYouWork file is a 5x1 update thank-you, not the original answer.
+    private JiboInteractionDecision BuildOriginalMimDecision(TurnContext turn, JiboExperienceCatalog catalog, string mim)
+    {
+        var entry = NativeScriptedResponseCatalog.Commands.Values.First(c => c.Memo.GetProperty("mim").GetString() == mim);
+        return NativeScriptedReplies.Build(entry, new(entry.Intent, entry.Skill, null, ["launch"], null, new Dictionary<string, object?>()),
+            turn, catalog, randomizer, ResolvePreferredGreetingName(turn, ResolveGreetingPresenceProfile(turn)), TryResolveReferenceLocalTime(turn));
+    }
+
     private JiboInteractionDecision BuildHowManyPeopleDoYouKnowDecision(TurnContext turn)
     {
-        var people = GetLoopPeople(turn);
+        // The original counted the loop the robot sends (loop.count); the stored loop only when it sent none.
+        var sent = TryReadLoopUsersFromTurn(turn).Count(static user => !string.Equals(user.Type, "robot", StringComparison.OrdinalIgnoreCase));
+        var count = sent > 0 ? sent : GetLoopPeople(turn).Count;
         var speaker = ResolvePreferredGreetingName(turn, ResolveGreetingPresenceProfile(turn));
-        var reply = people.Count switch
+        var reply = count switch
         {
             0 => "Well if we're talking about people in my Loop, I do not know anyone yet.",
             1 when string.IsNullOrWhiteSpace(speaker) =>
                 "Well if we're talking about people in my Loop, I know 1 person.",
             1 => $"Well there is 1 person in our Loop. And it's you {speaker}.",
             _ when string.IsNullOrWhiteSpace(speaker) =>
-                $"Well if we're talking about people in my Loop, I know {people.Count} people.",
-            _ => $"Well there are {people.Count} people in our Loop."
+                $"Well if we're talking about people in my Loop, I know {count} people.",
+            _ => $"Well there are {count} people in our Loop."
         };
 
         return new JiboInteractionDecision(

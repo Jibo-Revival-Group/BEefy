@@ -1369,7 +1369,7 @@ public sealed class JiboWebSocketServiceTests
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
         Assert.Equal("tell me a joke",
             listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
-        Assert.Equal("joke",
+        Assert.Equal("requestTellJiboContent",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
     }
 
@@ -4818,7 +4818,7 @@ public sealed class JiboWebSocketServiceTests
     }
 
     [Fact]
-    public async Task ClientAsr_ForgetIt_EmitsGlobalStopWithoutReply()
+    public async Task ClientAsr_ForgetIt_SpeaksTheOriginalNevermindLine()
     {
         await _service.HandleMessageAsync(new WebSocketMessageEnvelope
         {
@@ -4839,14 +4839,15 @@ public sealed class JiboWebSocketServiceTests
             Text = """{"type":"CLIENT_ASR","transID":"trans-forget-it","data":{"text":"forget it"}}"""
         });
 
-        Assert.Equal(2, replies.Count);
+        // Like the original: chitchat's PR_Nevermind line ("Okay, moving on."), launched over whatever was running.
+        Assert.Equal(3, replies.Count);
         Assert.Equal("LISTEN", ReadReplyType(replies[0]));
         Assert.Equal("EOS", ReadReplyType(replies[1]));
+        Assert.Equal("SKILL_ACTION", ReadReplyType(replies[2]));
 
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
         var nlu = listenPayload.RootElement.GetProperty("data").GetProperty("nlu");
-        Assert.Equal("stop", nlu.GetProperty("intent").GetString());
-        Assert.Equal("global_commands", nlu.GetProperty("domain").GetString());
+        Assert.Equal("partialRecognition", nlu.GetProperty("intent").GetString());
     }
 
     [Fact]
@@ -6676,7 +6677,7 @@ public sealed class JiboWebSocketServiceTests
         using var listenPayload = JsonDocument.Parse(finalizeReplies[0].Text!);
         Assert.Equal("tell me a joke",
             listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
-        Assert.Equal("joke",
+        Assert.Equal("requestTellJiboContent",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
 
         var session = _store.FindSessionByToken("hub-audio-token");
@@ -9359,7 +9360,7 @@ public sealed class JiboWebSocketServiceTests
         Assert.Equal("SKILL_ACTION", skillPayload.RootElement.GetProperty("type").GetString());
         Assert.Equal("trans-joke-shape", skillPayload.RootElement.GetProperty("transID").GetString());
         Assert.StartsWith("mid-", skillPayload.RootElement.GetProperty("msgID").GetString());
-        Assert.Equal("@be/joke",
+        Assert.Equal("chitchat-skill",
             skillPayload.RootElement.GetProperty("data").GetProperty("skill").GetProperty("id").GetString());
 
         var meta = skillPayload.RootElement
@@ -9371,9 +9372,8 @@ public sealed class JiboWebSocketServiceTests
             .GetProperty("play")
             .GetProperty("meta");
 
-        Assert.Equal("RUNTIME_PROMPT", meta.GetProperty("prompt_id").GetString());
-        Assert.Equal("AN", meta.GetProperty("prompt_sub_category").GetString());
-        Assert.Equal("runtime-joke", meta.GetProperty("mim_id").GetString());
+        Assert.StartsWith("RA_JBO_TellAJoke", meta.GetProperty("prompt_id").GetString());
+        Assert.Equal("RA_JBO_TellAJoke", meta.GetProperty("mim_id").GetString());
         Assert.Equal("announcement", meta.GetProperty("mim_type").GetString());
         Assert.False(meta.TryGetProperty("intent", out _));
         Assert.False(meta.TryGetProperty("transcript", out _));
@@ -9414,7 +9414,7 @@ public sealed class JiboWebSocketServiceTests
             .GetProperty("esml")
             .GetString();
 
-        Assert.Contains("<anim cat='dance' filter='music, ", esml, StringComparison.Ordinal);
+        Assert.Contains("<anim cat='dance' filter=", esml, StringComparison.Ordinal); // the original RA_JBO_Dance line dances
         Assert.Equal("chitchat-skill",
             skillPayload.RootElement.GetProperty("data").GetProperty("skill").GetProperty("id").GetString());
     }

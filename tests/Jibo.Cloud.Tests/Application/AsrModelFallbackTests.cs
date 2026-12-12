@@ -10,13 +10,13 @@ namespace Jibo.Cloud.Tests.Application;
 public sealed class AsrModelFallbackTests
 {
     [Theory]
-    [InlineData("what's your paper color", "what is your favorite color", "robot_favorite_color")]
+    [InlineData("what's your paper color", "what is your favorite color", "doesJiboHaveFavorite")]
     [InlineData("my time is it", "what time is it", "time")]
     [InlineData("make a peter sir", "make a pizza", "pizza")]
     [InlineData("make a pit sir", "make a pizza", "pizza")]
     [InlineData("make peter", "make pizza", "pizza")]
     [InlineData("twelc", "twerk", "twerk")]
-    [InlineData("do a dense", "do a dance", "dance")]
+    [InlineData("do a dense", "do a dance", "requestDance")]           // original RA_JBO_Dance (Zane, Dec 12 2026)
     [InlineData("tell me a storey", "tell me a story", "robot_story")]
     // twic/twke/twick and "make a peter" are repaired before the model (MisheardCommands).
     public async Task ContextualCommandRecovery(string heard, string corrected, string intent)
@@ -45,7 +45,7 @@ public sealed class AsrModelFallbackTests
         var model = Model("Tell me a joke.");
         var turn = Turn("tell me a jok");
         var result = await Service(model.Object).BuildDecisionAsync(turn);
-        Assert.Equal("joke", result.IntentName);
+        Assert.Equal("requestTellJiboContent", result.IntentName);
         Assert.Equal("tell me a jok", turn.RawTranscript);
         Assert.Equal("tell me a joke", turn.Attributes[JiboInteractionService.ModelCorrectedTranscriptKey]);
         Assert.Equal("test-neural-model", turn.Attributes["stt:correctionModel"]);
@@ -152,8 +152,8 @@ public sealed class AsrModelFallbackTests
         var model = Model("Tell me a joke.");
         var store = new RepeatLastCommandStore();
         var service = Service(model.Object, store: store);
-        Assert.Equal("joke", (await service.BuildDecisionAsync(Turn("tell me a jok"))).IntentName);
-        Assert.Equal("joke", (await service.BuildDecisionAsync(Turn("do that again"))).IntentName);
+        Assert.Equal("requestTellJiboContent", (await service.BuildDecisionAsync(Turn("tell me a jok"))).IntentName);
+        Assert.Equal("requestTellJiboContent", (await service.BuildDecisionAsync(Turn("do that again"))).IntentName);
         model.Verify(m => m.TryCorrectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 

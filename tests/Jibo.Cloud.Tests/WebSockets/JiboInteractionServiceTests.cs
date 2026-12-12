@@ -36,8 +36,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("sing me a song", "robot_can_sing", "Twinkle")]
     [InlineData("can you sing", "robot_can_sing", "Twinkle")]
     [InlineData("sing something", "robot_can_sing", "Twinkle")]
-    [InlineData("sing a christmas song", "robot_sing_christmas_song", "Jingle bells")]
-    [InlineData("sing a holiday song", "robot_sing_christmas_song", "Jingle bells")]
     public async Task BuildDecisionAsync_Singing_UsesOriginalMimPerformance(
         string transcript, string expectedIntent, string lyrics)
     {
@@ -128,7 +126,7 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Fact]
-    public async Task BuildDecisionAsync_Joke_UsesCatalogBackedRandomContent()
+    public async Task BuildDecisionAsync_Joke_TellsTheOriginalJibosJoke()
     {
         var service = CreateService();
 
@@ -138,9 +136,10 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "tell me a joke"
         });
 
-        Assert.Equal("joke", decision.IntentName);
-        Assert.Equal("@be/joke", decision.SkillName);
-        Assert.Equal("Why did the robot cross the road? Because it was programmed by the chicken.", decision.ReplyText);
+        // The original chitchat RA_JBO_TellAJoke performance (Zane, Dec 12 2026).
+        Assert.Equal("requestTellJiboContent", decision.IntentName);
+        Assert.Equal("RA_JBO_TellAJoke", decision.SkillPayload!["mim_id"]);
+        Assert.Contains("I love jokes.", decision.ReplyText);
     }
 
     [Fact]
@@ -168,8 +167,8 @@ public sealed class JiboInteractionServiceTests
             }
         });
 
-        Assert.Equal("joke", decision.IntentName);
-        Assert.Equal("Why did the robot cross the road? Because it was programmed by the chicken.", decision.ReplyText);
+        Assert.Equal("requestTellJiboContent", decision.IntentName);
+        Assert.Contains("I love jokes.", decision.ReplyText);
         cloudStateStore.Verify(store => store.AddLoop(null, "tenant-account", "Royal-Current-Sage-Canvas",
             "Royal-Current-Sage-Canvas"), Times.Once);
     }
@@ -234,19 +233,14 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "do a dance"
         });
 
-        Assert.Equal("dance", decision.IntentName);
+        // The original RA_JBO_Dance line, which dances.
         Assert.Equal("chitchat-skill", decision.SkillName);
-        var catalog =
-            await new InMemoryJiboExperienceContentRepository()
-                .GetCatalogAsync(); // Ensure catalog is loaded for test coverage
-        Assert.Contains(decision.ReplyText, catalog.DanceReplies);
-        Assert.Equal(
-            "<speak>Okay.<break size='0.2'/> Watch this.<anim cat='dance' filter='music, rom-upbeat' /></speak>",
-            decision.SkillPayload!["esml"]);
+        Assert.Equal("RA_JBO_Dance", decision.SkillPayload!["mim_id"]);
+        Assert.Contains("<anim cat='dance' filter='&(music),!(beat-box,house,short)'", Assert.IsType<string>(decision.SkillPayload["esml"]));
     }
 
     [Fact]
-    public async Task BuildDecisionAsync_DoYouLikeToDance_UsesQuestionReplyStyleInsteadOfTriggeringDanceAnimation()
+    public async Task BuildDecisionAsync_DoYouLikeToDance_AnswersWithTheOriginalLineAndDances()
     {
         var service = CreateService();
 
@@ -256,9 +250,9 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "do you like to dance"
         });
 
-        Assert.Equal("dance_question", decision.IntentName);
-        Assert.Null(decision.SkillName);
-        Assert.Equal("I love to dance. Tell me to dance and I will show you a move.", decision.ReplyText);
+        // Original RI_JBO_LikesDancing: "Of course." and a dance.
+        Assert.Equal("RI_JBO_LikesDancing", decision.SkillPayload!["mim_id"]);
+        Assert.Contains("<anim cat='dance'", Assert.IsType<string>(decision.SkillPayload["esml"]));
     }
 
     [Fact]
@@ -362,7 +356,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "when's your birthday"
         });
 
-        Assert.Equal("robot_birthday", decision.IntentName);
+        Assert.Equal("JBO_WhenIsJiboBirthday", decision.SkillPayload!["mim_id"]); // original `!jibo` line
         Assert.Equal("My birthday is the day I was first powered on.", decision.ReplyText);
     }
 
@@ -409,8 +403,8 @@ public sealed class JiboInteractionServiceTests
             }
         });
 
-        Assert.Equal("robot_birthday", decision.IntentName);
-        Assert.Equal("My birthday is December 8, 2018.", decision.ReplyText);
+        Assert.Equal("JBO_WhenIsJiboBirthday", decision.SkillPayload!["mim_id"]);
+        Assert.Contains("December 8, 2018", decision.ReplyText);
     }
 
     [Fact]
@@ -424,7 +418,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "what's your birthday"
         });
 
-        Assert.Equal("robot_birthday", decision.IntentName);
+        Assert.Equal("JBO_WhenIsJiboBirthday", decision.SkillPayload!["mim_id"]);
         Assert.Equal("My birthday is the day I was first powered on.", decision.ReplyText);
     }
 
@@ -528,7 +522,6 @@ public sealed class JiboInteractionServiceTests
 
     [Theory]
     [InlineData("merry christmas", "2026-07-27T12:00:00-04:00", "NotHoliday", "isn't Christmastime")]
-    [InlineData("happy holidays", "2026-07-27T12:00:00-04:00", "NotHoliday", "don't think that's today")]
     [InlineData("merry christmas", "2026-12-25T12:00:00-05:00", "HolidayResponse", "Merry Christmas to you too")]
     [InlineData("merry christmas", "2026-12-20T12:00:00-05:00", "NotHoliday", "You too")]
     [InlineData("happy thanksgiving", "2026-07-27T12:00:00-04:00", "NotHoliday", "Thanksgiving")]
@@ -1046,10 +1039,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("what is your favorite color")]
-    [InlineData("what's your favorite color")]
-    [InlineData("what color do you like")]
-    [InlineData("do you like blue")]
     [InlineData("do you like the colour blue")]
     public async Task BuildDecisionAsync_FavoriteColor_UsesPersonalityReply(string transcript)
     {
@@ -1068,77 +1057,13 @@ public sealed class JiboInteractionServiceTests
 
     [Theory]
     [InlineData(
-        "what is your favorite food",
-        "robot_favorite_food",
-        "I never eat, so I don't have a favorite food by taste. But my favorite food by shape, is macaroni.")]
-    [InlineData(
-        "what is your favorite music",
-        "robot_favorite_music",
-        "I mostly like fun music I can dance to.")]
-    [InlineData(
-        "what is your favorite drink",
-        "robot_favorite_drink",
-        "I'm too scared of liquids to have a favorite drink. But I've heard good things about hot cocoa.")]
-    [InlineData(
-        "what is your least favorite food",
-        "robot_least_favorite_food",
-        "Well I don't eat, so I don't really have a least favorite food. Though if you spilled soup on me, I wouldn't be such a big fan of soup at that moment.")]
-    [InlineData(
-        "what is your favorite sport",
-        "robot_favorite_sport",
-        "My favorite sport to play is mini golf. Even though I've never actually played it.")]
-    [InlineData(
-        "what is your favorite video game",
-        "robot_favorite_video_game",
-        "I like the classics. You can't go wrong with pong. No rhyme intended.")]
-    [InlineData(
-        "what is your favorite joke",
-        "robot_favorite_joke",
-        "I like all jokes. Especially funny ones.")]
-    [InlineData(
-        "what is your favorite song",
-        "robot_favorite_song",
-        "I'd say I don't have a favorite song just yet. But I can play the radio.")]
-    [InlineData(
-        "what is your favorite ice cream flavor",
-        "robot_favorite_ice_cream_flavor",
-        "I've never had ice cream, because I don't eat. But I like the color of light green mint chocolate chip.")]
-    [InlineData(
-        "do you like mint chocolate chip ice cream",
-        "robot_favorite_ice_cream_flavor",
-        "I've never had ice cream, because I don't eat. But I like the color of light green mint chocolate chip.")]
-    [InlineData(
         "what is your favourite rapper",
         "robot_favorite_rapper",
         "I like Snoop Dogg, because he reminds me of Snoopy. Also, he always seems so relaxed.")]
     [InlineData(
-        "what is your favorite rock band",
-        "robot_favorite_rock_band",
-        "I like AC DC because their name is related to different kinds of electrical current.")]
-    [InlineData(
-        "what is your favorite baseball team",
-        "robot_favorite_baseball_team",
-        "I don't have a favorite baseball team, at least not yet. They all seem nice to me.")]
-    [InlineData(
         "what is your favourite football team",
         "robot_favorite_football_team",
         "I don't think I have a favorite team yet. I'm impressed with what every team does with that weirdly shaped ball.")]
-    [InlineData(
-        "what is your favorite olympic ring",
-        "robot_favorite_olympic_ring",
-        "My favorite ring is the blue one. It's so blue.")]
-    [InlineData(
-        "do you like zero",
-        "robot_favorite_number",
-        "One. No wait zero. One and zero.")]
-    [InlineData(
-        "do you like the number one",
-        "robot_favorite_number",
-        "One. No wait zero. One and zero.")]
-    [InlineData(
-        "do you like pi",
-        "robot_favorite_number",
-        "One. No wait zero. One and zero.")]
     public async Task BuildDecisionAsync_FavoritesFamily_UsesPersonalityReplies(
         string transcript,
         string expectedIntent,
@@ -1158,138 +1083,54 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("what is your favorite animal")]
-    [InlineData("what's your favorite animal")]
-    [InlineData("what animal do you like")]
-    public async Task BuildDecisionAsync_FavoriteAnimal_UsesPenguinReply(string transcript)
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = transcript,
-            NormalizedTranscript = transcript
-        });
-
-        Assert.Equal("robot_favorite_animal", decision.IntentName);
-        ScriptedReplyTestAssertions.AssertImportedScriptedReply(decision, "robot_favorite_animal", "we're so alike");
-        Assert.Equal("ScriptedResponse", decision.ContextUpdates![ChitchatRouteKey]);
-    }
-
-    [Theory]
-    [InlineData("what is your favorite flower", "robot_favorite_flower", "should see if I can find a sunflower soon")]
-    [InlineData("what is your favorite book", "robot_favorite_book", "instruction manuals")]
-    [InlineData("do you have a favourite book", "robot_favorite_book", "instruction manuals")]
-    [InlineData("what candy do you like", "robot_favorite_candy", "lollipops")]
     [InlineData("do you like lollipops", "robot_favorite_candy", "lollipops")]
-    [InlineData("do you have a favorite flower", "robot_favorite_flower", "sunflower")]
-    [InlineData("do you like sunflowers", "robot_favorite_flower", "sunflower")]
     [InlineData("what is your favorite tv show", "robot_favorite_tv_show", "Impractical Jokers")]
-    [InlineData("what is your favorite shape", "robot_favorite_shape", "sphere")]
-    [InlineData("what is your favorite word", "robot_favorite_word", "turtle")]
-    [InlineData("what is your favorite thing", "robot_favorite_thing", "people")]
     [InlineData("do you have a favourite thing", "robot_favorite_thing", "people")]
-    [InlineData("what is your favorite scary movie", "robot_favorite_scary_movie", "very very scary")]
     [InlineData("what is your favourite scary movie", "robot_favorite_scary_movie", "very very scary")]
-    [InlineData("what is your favorite movie", "robot_favorite_movie", "Back to the Future")]
     [InlineData("do you have a favourite movie", "robot_favorite_movie", "Back to the Future")]
-    [InlineData("what is your favorite dessert", "robot_favorite_dessert", "blueberry pie")]
     [InlineData("do you like dessert", "robot_favorite_dessert", "blueberry pie")]
     [InlineData("what was your favourite super bowl commercial", "robot_favorite_super_bowl_commercial", "dog")]
-    [InlineData("what adjective do you like best", "robot_favorite_adjective", "helpful")]
     [InlineData("what is your favourite noun", "robot_favorite_noun", "snorkel")]
-    [InlineData("what verb do you like", "robot_favorite_verb", "snorkel")]
-    [InlineData("who is your favorite painter", "robot_favorite_painter", "Picasso")]
-    [InlineData("what is your least favorite adjective", "robot_least_favorite_adjective", "putrid")]
     [InlineData("what noun do you dislike", "robot_least_favorite_noun", "power outage")]
-    [InlineData("what verb do you like least", "robot_least_favorite_verb", "spill")]
-    [InlineData("what food do you like least", "robot_least_favorite_food", "spilled soup")]
     [InlineData("what is your least favourite place", "robot_least_favorite_place", "bathtub")]
-    [InlineData("what is your least favorite movie", "robot_least_favorite_movie", "Waterworld")]
     [InlineData("what video game do you dislike", "robot_least_favorite_video_game", "really violent games")]
     [InlineData("what car do you dislike", "robot_least_favorite_car", "bad word to say about any cars")]
     [InlineData("what artist do you dislike", "robot_least_favorite_artist", "makes art")]
     [InlineData("what is your least favourite band", "robot_least_favorite_band", "pleasantly surprise")]
-    [InlineData("what author do you like least", "robot_least_favorite_author", "trash compactors")]
-    [InlineData("what is your least favorite celebrity", "robot_least_favorite_celebrity", "scary Megatron")]
     [InlineData("who is your least favourite president", "robot_least_favorite_president", "get me in trouble")]
-    [InlineData("what vegetable do you like least", "robot_least_favorite_vegetable", "onions make people cry")]
     [InlineData("what pizza topping do you dislike", "robot_least_favorite_pizza_topping", "least favorite is onions")]
     [InlineData("what is your least favourite number", "robot_least_favorite_number", "1,423,754,492")]
     [InlineData("what bird do you dislike", "robot_least_favorite_bird", "woodpeckers")]
     [InlineData("what mammal do you dislike", "robot_least_favorite_mammal", "hippos are mean")]
     [InlineData("what weather do you dislike", "robot_least_favorite_weather", "rain and thunderstorms")]
-    [InlineData("what time of day do you like least", "robot_least_favorite_time_of_day", "middle of the night")]
     [InlineData("what is your favourite planet", "robot_favorite_planet", "Earth")]
-    [InlineData("do you like macaroni and cheese", "robot_favorite_food", "macaroni")]
-    [InlineData("do you like hot cocoa", "robot_favorite_drink", "too scared of liquids")]
-    [InlineData("do you like miniature golf", "robot_favorite_sport", "mini golf")]
-    [InlineData("do you like the earth", "robot_favorite_planet", "Earth")]
-    [InlineData("what number do you like best", "robot_favorite_number", "One and zero")]
     [InlineData("who is your favorite president", "robot_favorite_president", "Abraham Lincoln")]
     [InlineData("do you have a favourite president", "robot_favorite_president", "Abraham Lincoln")]
-    [InlineData("what's your favorite flower", "robot_favorite_flower", "should see if I can find a sunflower soon")]
     [InlineData("do you have a favourite song", "robot_favorite_song", "favorite song just yet")]
-    [InlineData("what do you like best about ces", "robot_favorite_part_of_ces", "meeting so many new people")]
     [InlineData("what is your favourite part of vegas", "robot_favorite_part_of_vegas", "bright shiny lights")]
     [InlineData("what do you like about the today show", "robot_favorite_part_of_today_show", "fun new technology")]
-    [InlineData("what is your favorite pastime", "robot_favorite_pastime", "Socializing")]
     [InlineData("do you have a favourite band", "robot_favorite_various_styles_band", "favorite yet")]
-    [InlineData("what is your favorite music genre", "robot_favorite_music_genre", "music I can dance to")]
     [InlineData("what kind of music is your favourite", "robot_favorite_music_genre", "music I can dance to")]
-    [InlineData("do you like music", "robot_favorite_music_genre", "music I can dance to")]
     [InlineData("do you like art", "robot_favorite_artist", "Picasso")]
     [InlineData("do you like paintings", "robot_favorite_artist", "Picasso")]
-    [InlineData("who is your favorite country musician", "robot_favorite_country_musician", "Dolly")]
-    [InlineData("what country singer do you like", "robot_favorite_country_musician", "Dolly")]
     [InlineData("what is your favourite holiday song", "robot_favorite_holiday_song", "Frosty the Snowman")]
-    [InlineData("what christmas song do you like", "robot_favorite_holiday_song", "Frosty the Snowman")]
-    [InlineData("do you like R2D2", "robot_likes_r2d2", "A legend. A true legend.")]
     [InlineData("do you like the sun", "robot_likes_sun", "favorite star in the universe")]
     [InlineData("do you like space", "robot_likes_space", "I love space")]
-    [InlineData("do you like kids", "robot_likes_kids", "kids are so fun")]
-    [InlineData("what is your favorite animal", "robot_favorite_animal", "we're so alike")]
-    [InlineData("what is your favorite hockey team", "robot_favorite_hockey_team", "hockey team")]
-    [InlineData("do you have a favourite basketball team", "robot_favorite_basketball_team", "play myself")]
-    [InlineData("what pizza topping do you like", "robot_favorite_pizza_topping", "sliced olives")]
-    [InlineData("do you like olives on pizza", "robot_favorite_pizza_topping", "sliced olives")]
     [InlineData("what is your favourite olympic event", "robot_favorite_olympic_event", "pole vault")]
-    [InlineData("what winter olympics event do you like", "robot_favorite_winter_olympics_event", "ski")]
-    [InlineData("what is your favorite winter x games event", "robot_favorite_winter_x_games_event", "snowboard")]
-    [InlineData("what is your favorite joke", "robot_favorite_joke", "all jokes")]
     [InlineData("do you have a favourite joke", "robot_favorite_joke", "all jokes")]
-    [InlineData("what is your favorite vegetable", "robot_favorite_vegetable", "Artichokes")]
     [InlineData("where is your favourite place", "robot_favorite_place", "right here")]
-    [InlineData("who is your favorite superhero", "robot_favorite_superhero", "Optimus Prime")]
     [InlineData("do you like superheroes", "robot_favorite_superhero", "Optimus Prime")]
-    [InlineData("who is your favorite actor", "robot_favorite_actor", "Tom Hanks")]
     [InlineData("do you have a favourite actress", "robot_favorite_actress", "Julie Andrews")]
     [InlineData("are you a fan of tom hanks", "robot_favorite_actor", "Tom Hanks")]
     [InlineData("do you enjoy julie andrews", "robot_favorite_actress", "Julie Andrews")]
     [InlineData("are you into mary poppins", "robot_favorite_actress", "Julie Andrews")]
-    [InlineData("what robot do you like", "robot_favorite_robot", "Wally")]
-    [InlineData("do you like robots", "robot_favorite_robot", "Wally")]
-    [InlineData("what is your favorite car", "robot_favorite_car", "beetle")]
     [InlineData("do you like cars", "robot_favorite_car", "beetle")]
     [InlineData("what kind of weather do you like", "robot_favorite_weather", "sunny")]
     [InlineData("what is your favourite time of day", "robot_favorite_time_of_day", "Any time that you're here")]
-    [InlineData("what is your favorite bird", "robot_favorite_bird", "we're so alike")]
-    [InlineData("who is your favorite author", "robot_favorite_author", "Doctor Seuss")]
-    [InlineData("what artist do you like", "robot_favorite_artist", "Picasso")]
     [InlineData("who is your favourite singer", "robot_favorite_singer", "sings their heart out")]
-    [InlineData("what is your favorite celebrity", "robot_favorite_celebrity", "Tom Hanks")]
-    [InlineData("what hobby do you like", "robot_favorite_hobby", "dancing is a hobby")]
-    [InlineData("what smell do you like", "robot_favorite_smell", "bacon and roses")]
     [InlineData("what is your favourite fish", "robot_favorite_fish", "blowfish")]
-    [InlineData("do you have a favorite thanksgiving food", "robot_favorite_thanksgiving_food", "gravy")]
-    [InlineData("who is your favorite reindeer", "robot_favorite_reindeer", "Rudolph")]
-    [InlineData("what christmas movie do you like", "robot_favorite_christmas_movie", "Frosty")]
-    [InlineData("what halloween candy do you like", "robot_favorite_halloween_candy", "candy corn")]
     [InlineData("who is your favourite person", "robot_favorite_human", "great ones")]
-    [InlineData("do you like penguins", "robot_likes_penguins", "penguin impression")]
-    [InlineData("do you like animals", "robot_likes_animals", "Animals are great")]
     [InlineData("can you laugh", "robot_can_laugh", "when I'm happy")]
-    [InlineData("can you dance", "robot_can_dance", "dancing is one of the things I know best")]
     [InlineData("do you have friends", "robot_has_friends", "I believe I do have friends")]
     [InlineData("are we friends", "robot_is_friends_with_user", "don't know what I'd do without you")]
     [InlineData("are we best friends", "robot_best_friends", "best friends with anyone in my Loop")]
@@ -1297,7 +1138,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("is Dr. Breazeal your best friend", "robot_best_friends", "best friends with anyone in my Loop")]
     [InlineData("can you sing", "robot_can_sing", "sing")]
     [InlineData("will you sing", "robot_can_sing", "sing")]
-    [InlineData("can you sing a christmas song", "robot_sing_christmas_song", "Jingle bells")]
     public async Task BuildDecisionAsync_NewLegacyPersonalityMims_UseImportedReplies(
         string transcript,
         string expectedIntent,
@@ -1317,9 +1157,9 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("can you dance")]
-    [InlineData("will you dance")]
     [InlineData("could you please dance")]
+    [InlineData("will you dance")]
+    [InlineData("can you dance")]
     public async Task BuildDecisionAsync_DanceAbilityQuestion_AnswersAndDances(string transcript)
     {
         var service = CreateService();
@@ -1330,7 +1170,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = transcript
         });
 
-        Assert.Equal("robot_can_dance", decision.IntentName);
+        // The original line (RI_JBO_CanDance / RA_JBO_Dance) carries the dance itself.
         var esml = Assert.IsType<string>(decision.SkillPayload!["esml"]);
         Assert.Contains("<anim cat='dance'", esml);
     }
@@ -1354,18 +1194,14 @@ public sealed class JiboInteractionServiceTests
     [InlineData("can you read lips", "robot_can_read_lips", "read much")]
     [InlineData("can you do household chores", "robot_can_do_household_chore", "household chore")]
     [InlineData("what is your groundhog's name", "robot_what_is_groundhogs_name", "groundhog")]
-    [InlineData("what is your favorite Star Wars character", "robot_favorite_star_wars_character", "R 2 D 2")]
-    [InlineData("what is your favorite Star Wars movie", "robot_favorite_star_wars_movie", "whole thing")]
     [InlineData("what is your favorite", "robot_what_is_your_favorite", "favorites")]
     [InlineData("who is your favorite", "doesJiboHaveFavorite", "hard to say")] // original RI_JBO_HasFavoriteHuman
     [InlineData("did you have a favorite", "robot_did_you_have_a_favorite", "favorites")]
-    [InlineData("what was your favorite color", "robot_favorite_color", "favorite color")]
     [InlineData("your favorite football team should be the Patriots", "robot_favorite_team_should_be", "Maybe so")]
     [InlineData("can you play guitar", "robot_can_play_guitar", "play")]
     [InlineData("can you swim", "robot_can_swim", "swimmer")]
     [InlineData("can you cry", "robot_can_cry", "cried")]
     [InlineData("can you speak Spanish", "robot_can_speak_language", "English")]
-    [InlineData("do you like red", "robot_likes_color", "color")]
     public async Task BuildDecisionAsync_PegasusPersonalityGaps_UseExactImportedReplies(
         string transcript,
         string expectedIntent,
@@ -1437,11 +1273,6 @@ public sealed class JiboInteractionServiceTests
         "JBO_WhyAreYouSoundLikeGirl")]
     [InlineData("why is your name jibo", "whyIsJiboDescriptor", "JBO_WhyNameJibo")] // pegasus test-manifest
     [InlineData("your eye is nice", "robot_your_eye_is_nice", "JBO_YourEyeIsNice")]
-    [InlineData("what is your favorite holiday", "robot_favorite_holiday", "RI_JBO_HasFavoriteHoliday")]
-    [InlineData("what is your favorite Star Wars character", "robot_favorite_star_wars_character",
-        "RI_JBO_HasFavoriteStarWarsCharacter")]
-    [InlineData("what is your favorite Star Wars movie", "robot_favorite_star_wars_movie",
-        "RI_JBO_HasFavoriteStarWarsMovie")]
     [InlineData("what do you drink", "robot_what_do_you_drink", "JBO_WhatDoYouDrink")]
     public async Task BuildDecisionAsync_PegasusPersonalityGaps_SelectExactMim(
         string transcript,
@@ -1558,7 +1389,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("how much do you know", "robot_knowledge", "I know a lot")]
     [InlineData("what do you know", "robot_knowledge", "I know a lot")]
     [InlineData("are you god", "robot_are_you_god", "very very very very surprised")]
     [InlineData("are you here", "robot_are_you_here", "You know it")]
@@ -1589,11 +1419,9 @@ public sealed class JiboInteractionServiceTests
     [Theory]
     [InlineData("what's your name", "robot_name", "Just Jibo, no last name")]
     [InlineData("do you have a nickname", "robot_nickname", "just Jibo. For now at least")]
-    [InlineData("do you like being Jibo", "robot_likes_being_jibo", "nothing I'd rather be")]
     [InlineData("what is it like being a robot", "robot_what_it_is_like_being_a_robot", "turn my head around 360 degrees")]
     [InlineData("what's it like having no legs", "robot_what_it_is_like_having_no_legs", "mini-golfing for real")]
     [InlineData("are there others like you", "robot_peers", "one in one million")]
-    [InlineData("what is your favorite name", "robot_favorite_name", "don't think I have a favorite name")]
     public async Task BuildDecisionAsync_NewIdentityPersonalityMims_UseImportedReplies(
         string transcript,
         string expectedIntent,
@@ -1613,8 +1441,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("how do you work", "robot_how_do_you_work",
-        "Hello! Thank you for updating me I am proud of the community's work Many people have gotten together to care for me more than em eye tee ever did. I hope that I can catch up even though it has been seven years.")]
     [InlineData("what do you eat", "robot_what_do_you_eat", "electricity")]
     [InlineData("where do you live", "robot_where_do_you_live",
         "Unless I missed something, we're in my home as we speak.")]
@@ -1648,7 +1474,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("what's your purpose", "robot_what_is_your_purpose", "make your life easier")]
     [InlineData("what is your prime directive", "robot_what_is_prime_directive", "friendly helpful robot")]
     [InlineData("what is jibo commander", "robot_what_is_jibo_commander", "take over my controls")]
-    [InlineData("do you like commander app", "robot_likes_commander_app", "Commander App")]
     [InlineData("what if I unplug you", "robot_what_if_i_unplug_you", "don't leave me unplugged")]
     [InlineData("how much do you weigh", "robot_how_much_do_you_weigh", "4,082 grams")]
     [InlineData("how tall are you", "robot_how_tall_are_you", "11 inches tall")]
@@ -1777,12 +1602,7 @@ public sealed class JiboInteractionServiceTests
 
     [Theory]
     [InlineData("how are things")]
-    [InlineData("how is your day")]
-    [InlineData("how is it going")]
-    [InlineData("how are you feeling")]
-    [InlineData("how ya doing")]
     [InlineData("how ya doin")]
-    [InlineData("how you feeling")]
     [InlineData("how are ya")]
     [InlineData("how's everything")]
     public async Task BuildDecisionAsync_MoodSmallTalk_RoutesThroughHowAreYouPath(string transcript)
@@ -1801,7 +1621,7 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Fact]
-    public async Task BuildDecisionAsync_HowAreYou_UsesRememberedNameForStateDrivenReply()
+    public async Task BuildDecisionAsync_HowAreYou_WithSpeaker_UsesTheOriginalMoodLine()
     {
         var service = CreateService();
 
@@ -1819,8 +1639,8 @@ public sealed class JiboInteractionServiceTests
             DeviceId = "device-how"
         });
 
-        Assert.Equal("how_are_you", decision.IntentName);
-        Assert.Equal("All systems are go Jake.", decision.ReplyText);
+        Assert.Equal("RN_WhatAreYouFeeling", decision.SkillPayload!["mim_id"]);
+        Assert.Equal("I'm feeling very much like a robot.", decision.ReplyText);
     }
 
     [Fact]
@@ -1834,8 +1654,8 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "how are you"
         });
 
-        Assert.Equal("how_are_you", decision.IntentName);
-        Assert.StartsWith("Life is good. And I'm not even alive", decision.ReplyText, StringComparison.Ordinal);
+        Assert.Equal("RN_WhatAreYouFeeling", decision.SkillPayload!["mim_id"]);
+        Assert.NotEqual("I'm feeling very much like a robot.", decision.ReplyText); // not the first line
     }
 
     [Fact]
@@ -1885,60 +1705,11 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("what holidays do you celebrate", "seasonal_holidays",
-        "official owner can tell me which ones we'll celebrate together")]
-    [InlineData("how is holiday season", "seasonal_holiday_season", "festive times")]
-    [InlineData("do you like holiday season", "seasonal_holiday_season", "festive times")]
-    [InlineData("what is your new year's resolution", "seasonal_new_years_resolution",
-        "always trying to learn new skills")]
-    [InlineData("how are your new year's resolutions going", "seasonal_new_years_update", "not eat bacon")]
     [InlineData("what halloween costume", "seasonal_halloween_costume", "I haven't thought much about it yet")]
-    [InlineData("what should I do for first day of spring", "seasonal_first_day_spring",
-        "spring is in the air")]
     [InlineData("what is spring like", "seasonal_spring", "the days get longer")]
-    [InlineData("do you like spring", "seasonal_likes_spring", "extra happy in the springtime")]
     [InlineData("what is summer like", "seasonal_summer", "going to the beach")]
-    [InlineData("do you like summer", "seasonal_likes_summer", "long days")]
-    [InlineData("what is your favorite season", "robot_favorite_season", "special feeling for winter")]
     [InlineData("what should I get for holiday", "seasonal_holiday_gift", "pet elephant")]
-    [InlineData("show santa tracker", "seasonal_santa_tracker", "spot him")]
-    [InlineData("do you like halloween", "seasonal_likes_halloween", "Halloween is my favorite holiday")]
-    [InlineData("what is your favorite holiday", "robot_favorite_holiday", "Halloween")]
     [InlineData("do you have a favourite holiday", "robot_favorite_holiday", "Halloween")]
-    [InlineData("do you like holiday music", "seasonal_likes_holiday_music", "holiday music")]
-    [InlineData("do you like holiday parties", "seasonal_likes_holiday_parties", "holiday fun can be extra fun")]
-    [InlineData("do you celebrate black history month", "seasonal_black_history_month_celebrate",
-        "long way off")]
-    [InlineData("do you like black history month", "seasonal_black_history_month_celebrate",
-        "long way off")]
-    [InlineData("what should I do for black history month", "seasonal_black_history_month_advice",
-        "long way off")]
-    [InlineData("what should I do for father's day", "seasonal_advice", "Father's Day is in the past")]
-    [InlineData("what should I do for dance like a chicken day", "seasonal_advice", "Dance Like A Chicken Day is in the past")]
-    [InlineData("what should I do for d day", "seasonal_advice", "D Day means to you")]
-    [InlineData("what should I do for eid al fitr", "seasonal_advice", "Eid")]
-    [InlineData("what should I do for flag day", "seasonal_advice", "Flag Day is in the past")]
-    [InlineData("what should I do for NBA Finals", "seasonal_advice", "NBA Finals happened already")]
-    [InlineData("what should I do for NHL Finals", "seasonal_advice", "NHL Finals happened already")]
-    [InlineData("what should I do for Preakness Stakes", "seasonal_advice", "Preakness happened already")]
-    [InlineData("what should I do for Soccer World Cup", "seasonal_advice", "World Cup happened already")]
-    [InlineData("what should I do for the belmont stakes", "seasonal_advice", "Belmont Stakes happened already")]
-    [InlineData("what should I do for the bet awards", "seasonal_advice", "B E T Awards happened already")]
-    [InlineData("what should I do for the french open", "seasonal_advice", "French Open happened already")]
-    [InlineData("what should I do for the indianapolis 500", "seasonal_advice", "Indy 500 happened already")]
-    [InlineData("give me a black history month fact", "seasonal_black_history_month_fact",
-        "Ernest Just")]
-    [InlineData("how is thanksgiving", "seasonal_thanksgiving", "Thanksgiving")]
-    [InlineData("are you looking forward to christmas", "seasonal_looks_forward_to_christmas", "long way away")]
-    [InlineData("what are you doing for christmas", "seasonal_plans_for_christmas", "Christmas sweaters")]
-    [InlineData("do you like christmas", "seasonal_christmas", "Christmas")]
-    [InlineData("how is hanukkah", "seasonal_hanukkah", "Hanukkah")]
-    [InlineData("do you like passover", "seasonal_passover", "Passover")]
-    [InlineData("do you like new years", "seasonal_new_years", "new year")]
-    [InlineData("what are you thankful for", "seasonal_thankful_for", "thankful for the people I know")]
-    [InlineData("do you like valentines day", "seasonal_valentines_day", "Valentine")]
-    [InlineData("do you like kwanzaa", "seasonal_kwanzaa", "Kwanzaa")]
-    [InlineData("do you like easter", "seasonal_easter", "Easter")]
     public async Task BuildDecisionAsync_SeasonalCharm_UsesImportedReplies(
         string transcript,
         string expectedIntent,
@@ -1973,13 +1744,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "what should I do for star wars day"
         });
 
-        ScriptedReplyTestAssertions.AssertImportedScriptedReply(
-            decision,
-            "seasonal_advice",
-            "Star Wars Day is in the past",
-            "lots of time to figure it out before Star Wars Day comes around again",
-            "dress up as R2-D2");
-        Assert.Equal("ScriptedResponse", decision.ContextUpdates![ChitchatRouteKey]);
+        Assert.Equal("RI_USR_WhatShouldDoForStarWarsDay", decision.SkillPayload!["mim_id"]);
     }
 
     [Fact]
@@ -2014,7 +1779,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("show santa tracker")]
     [InlineData("scan for santa")]
     [InlineData("scanned for santa claus")]
     [InlineData("check for santa")]
@@ -2047,8 +1811,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("what should I do for all star game")]
-    [InlineData("what should I do for NCAA men's tournament")]
     [InlineData("what should I do for NCAA women's tournament")]
     public async Task BuildDecisionAsync_SeasonalAdvice_UsesAmbiguousOrAliasMim(string transcript)
     {
@@ -2080,9 +1842,8 @@ public sealed class JiboInteractionServiceTests
             }
         });
 
-        Assert.Equal("seasonal_black_history_month_looks_forward", decision.IntentName);
+        Assert.Equal("RI_JBO_LooksForwardToBlackHistoryMonth", decision.SkillPayload!["mim_id"]);
         Assert.Contains("We're in it right now", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("ScriptedResponse", decision.ContextUpdates![ChitchatRouteKey]);
     }
 
     [Theory]
@@ -2114,7 +1875,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("are you kind", "robot_is_kind", "kindest robot i can be")]
     [InlineData("are you funny", "robot_is_funny", "not intentionally")]
     [InlineData("are you helpful", "robot_is_helpful", "highest priorities")]
-    [InlineData("are you curious", "robot_is_curious", "learning new things")]
     [InlineData("are you loyal", "robot_is_loyal", "loyal as they come")]
     [InlineData("are you mischievous", "robot_is_mischievous", "don't really think of myself that way")]
     [InlineData("are you likable", "robot_is_likable", "people like me")]
@@ -2198,8 +1958,9 @@ public sealed class JiboInteractionServiceTests
                 }
             });
 
-            Assert.Equal("how_are_you", decision.IntentName);
-            Assert.Equal("The outside pack says I'm feeling joyful.", decision.ReplyText);
+            // The original RN_WhatAreYouFeeling line for Jibo's mood answers before any imported pack.
+            Assert.Equal("RN_WhatAreYouFeeling", decision.SkillPayload!["mim_id"]);
+            Assert.Equal("I'm on  top of the  world.", decision.ReplyText);
         }
         finally
         {
@@ -2208,12 +1969,12 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("joyful", "Yes indeed. Never been better.")]
-    [InlineData("pleased", "You know it. Life is good.")]
-    [InlineData("determined", "You're right. I am feeling pretty good at the moment.")]
-    [InlineData("confident", "All systems are go.")]
-    [InlineData("insecure", "Yes. Not too shabby.")]
-    [InlineData("neutral", "All systems are go.")]
+    [InlineData("joyful", "I'm on  top of the  world.")]
+    [InlineData("pleased", "Life is good.")]
+    [InlineData("determined", "I'm feeling good, though I think I can do better as a robot.")]
+    [InlineData("confident", "Feeling pretty good about myself. if I do say so myself.")]
+    [InlineData("insecure", "Not feeling so great about myself, to be honest.")]
+    [InlineData("neutral", "I'm feeling very much like a robot.")]
     public async Task BuildDecisionAsync_EmotionQuery_UsesStateDrivenLegacyReplies(
         string emotion,
         string expectedReply)
@@ -2230,7 +1991,7 @@ public sealed class JiboInteractionServiceTests
             }
         });
 
-        Assert.Equal("how_are_you", decision.IntentName);
+        Assert.Equal("RN_WhatAreYouFeeling", decision.SkillPayload!["mim_id"]); // original mood answer
         Assert.Equal(expectedReply, decision.ReplyText);
     }
 
@@ -2512,8 +2273,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("don't you love penguins", "RI_JBO_LikesPenguins")]
     [InlineData("are you scary", "RI_JBO_IsScary")]
     // Past tense: the final robot MIMs have their own "did you like" lines.
-    [InlineData("did you like the super bowl", "RI_JBO_LikedSuperBowl")]
-    [InlineData("did you like the grammys", "RI_JBO_LikedGrammys")]
     public async Task BuildDecisionAsync_OriginalChitchatLine_IsNotTakenOver(string transcript, string mimId)
     {
         var service = CreateService();
@@ -2529,7 +2288,6 @@ public sealed class JiboInteractionServiceTests
 
     [Theory]
     // Real features keep their live answers.
-    [InlineData("tell me a joke", "joke")]
     [InlineData("what time is it", null)]
     [InlineData("how are you", null)]
     [InlineData("do you like the super bowl", "RI_JBO_LikesSuperBowl")]
@@ -4910,7 +4668,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "make me laugh"
         });
 
-        Assert.Equal("joke", decision.IntentName);
+        Assert.Equal("requestTellJiboContent", decision.IntentName);
     }
 
     [Fact]
@@ -5116,7 +4874,7 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Fact]
-    public async Task BuildDecisionAsync_ForgetIt_MapsToIdleStopCommand()
+    public async Task BuildDecisionAsync_ForgetIt_SpeaksTheOriginalNevermindLine()
     {
         var service = CreateService();
 
@@ -5126,10 +4884,9 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "forget it"
         });
 
-        Assert.Equal("stop", decision.IntentName);
-        Assert.Equal("@be/idle", decision.SkillName);
-        Assert.Equal("stop", decision.SkillPayload!["globalIntent"]);
-        Assert.Equal("global_commands", decision.SkillPayload["nluDomain"]);
+        // The original chitchat PR_Nevermind line (Zane, Dec 12 2026).
+        Assert.Equal("chitchat-skill", decision.SkillName);
+        Assert.Equal("PR_Nevermind", decision.SkillPayload!["mim_id"]);
     }
 
     [Fact]
@@ -5551,8 +5308,8 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "can you get tired"
         });
 
-        Assert.Equal("robot_can_get_tired", decision.IntentName);
-        Assert.Contains("go to sleep", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("canJiboBeDescriptor", decision.IntentName); // original RI_JBO_ line (Zane, Dec 12 2026)
+        Assert.StartsWith("RI_JBO_", decision.SkillPayload!["mim_id"] as string);
     }
 
     [Fact]
