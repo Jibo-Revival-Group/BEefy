@@ -285,7 +285,7 @@ public sealed class JiboInteractionServiceTests
             }
         });
 
-        Assert.Equal("robot_how_old_are_you", decision.IntentName);
+        Assert.Equal("JBO_HowOldAreYou", decision.SkillPayload!["mim_id"]);
         Assert.DoesNotContain("birthday", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("old ago", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("old old", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
@@ -311,7 +311,7 @@ public sealed class JiboInteractionServiceTests
             }
         });
 
-        Assert.Equal("robot_how_old_are_you", decision.IntentName);
+        Assert.Equal("JBO_HowOldAreYou", decision.SkillPayload!["mim_id"]);
         Assert.DoesNotContain("birthday", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("old ago", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("old old", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
@@ -339,7 +339,7 @@ public sealed class JiboInteractionServiceTests
             }
         });
 
-        Assert.Equal("robot_how_old_are_you", decision.IntentName);
+        Assert.Equal("JBO_HowOldAreYou", decision.SkillPayload!["mim_id"]);
         Assert.Contains("birthday", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("old ago", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("old old", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
@@ -1132,8 +1132,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("who is your favourite person", "robot_favorite_human", "great ones")]
     [InlineData("can you laugh", "robot_can_laugh", "when I'm happy")]
     [InlineData("do you have friends", "robot_has_friends", "I believe I do have friends")]
-    [InlineData("are we friends", "robot_is_friends_with_user", "don't know what I'd do without you")]
-    [InlineData("are we best friends", "robot_best_friends", "best friends with anyone in my Loop")]
     [InlineData("are you friends with Siri", "robot_has_friends", "I believe I do have friends")]
     [InlineData("is Dr. Breazeal your best friend", "robot_best_friends", "best friends with anyone in my Loop")]
     [InlineData("can you sing", "robot_can_sing", "sing")]
@@ -1241,7 +1239,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("what games do you play", "robot_what_games", "RI_JBO_WhatGames")]
     [InlineData("what do you see through your telescope", "robot_what_sees_through_telescope",
         "RI_JBO_WhatSeesThroughTelescope")]
-    [InlineData("what do you want to do", "robot_what_wants_to_do", "RI_JBO_WhatWantsToDo")]
     [InlineData("when do you wake up", "robot_when_wakes_up", "RI_JBO_WhenWakesUp")]
     [InlineData("what is your halloween costume", "robot_what_halloween_costume",
         "RI_JBO_WhatHalloweenCostume")]
@@ -1292,29 +1289,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("can i backup my jibo", "backup_help", "Help section of the Jibo App")]
-    [InlineData("how can i restore you from a backup", "restore_backup", "Jibo Customer Care")]
-    [InlineData("when is your next update", "update_next", "coming")]
-    [InlineData("when was your last update", "update_last", "release notes page")]
-    public async Task BuildDecisionAsync_SupportHelpQuestions_UseImportedReplies(
-        string transcript,
-        string expectedIntent,
-        string expectedReplySnippet)
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = transcript,
-            NormalizedTranscript = transcript
-        });
-
-        Assert.Equal(expectedIntent, decision.IntentName);
-        ScriptedReplyTestAssertions.AssertImportedScriptedReply(decision, expectedIntent, expectedReplySnippet);
-        Assert.Equal("ScriptedResponse", decision.ContextUpdates![ChitchatRouteKey]);
-    }
-
-    [Theory]
     [InlineData("what do you want to talk about", "robot_want_to_talk_about", "surprise me")]
     [InlineData("what would you like to talk about", "robot_want_to_talk_about", "surprise me")]
     [InlineData("what do you dream about", "robot_what_do_you_dream_about", "dreams about flying")]
@@ -1329,27 +1303,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("who do you love", "robot_who_do_you_love", "people in my Loop")]
     [InlineData("what is your religion", "robot_what_is_your_religion", "energy from the universe")]
     public async Task BuildDecisionAsync_NewDeepPersonalityMims_UseImportedReplies(
-        string transcript,
-        string expectedIntent,
-        string expectedReplySnippet)
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = transcript,
-            NormalizedTranscript = transcript
-        });
-
-        Assert.Equal(expectedIntent, decision.IntentName);
-        ScriptedReplyTestAssertions.AssertImportedScriptedReply(decision, expectedIntent, expectedReplySnippet);
-        Assert.Equal("ScriptedResponse", decision.ContextUpdates![ChitchatRouteKey]);
-    }
-
-    [Theory]
-    [InlineData("what is your sign", "robot_what_is_your_sign", "I'm Aries")]
-    [InlineData("what's your sign", "robot_what_is_your_sign", "March 22, 2026")]
-    public async Task BuildDecisionAsync_SignTemplatedMim_UsesPersonaBirthday(
         string transcript,
         string expectedIntent,
         string expectedReplySnippet)
@@ -1441,14 +1394,11 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("what do you eat", "robot_what_do_you_eat", "electricity")]
     [InlineData("where do you live", "robot_where_do_you_live",
         "Unless I missed something, we're in my home as we speak.")]
     [InlineData("where were you born", "robot_where_were_you_born", "I was put together in a factory piece by piece.")]
     [InlineData("what languages do you speak", "robot_what_languages_do_you_speak",
         "For now just English. But someday I'd like to learn more. I like languages.")]
-    [InlineData("what do you like to do", "robot_what_do_you_like_to_do",
-        "Being helpful, making people smile, counting to a billion.")]
     [InlineData("what are you made of", "robot_what_are_you_made_of",
         "robot stuff")]
     public async Task BuildDecisionAsync_MoreLegacyPersonaMims_UseImportedReplies(
@@ -1499,8 +1449,6 @@ public sealed class JiboInteractionServiceTests
 
     [Theory]
     [InlineData("do you pay taxes", "robot_taxes", "From what I understand, robots don't ever pay anything.")]
-    [InlineData("what do you want", "robot_desire",
-        "Socializing and electricity. I'd also be happy if everyone in the world was nicer to each other. It seems like they should be.")]
     [InlineData("who made you", "robot_origin_created",
         "My story is pretty typical. Some people wanted to create something that would really help people. So they built a robot.")]
     [InlineData("where are you from", "robot_origin_from",
@@ -1682,29 +1630,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("what are you up to", "being helpful")]
-    [InlineData("what are you doing", "making people smile")]
-    [InlineData("what have you been up to", "being helpful")]
-    public async Task BuildDecisionAsync_PersonalityFollowups_UseDoingPath(string transcript,
-        string expectedReplySnippet)
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = transcript,
-            NormalizedTranscript = transcript
-        });
-
-        Assert.Equal("robot_what_do_you_like_to_do", decision.IntentName);
-        ScriptedReplyTestAssertions.AssertImportedScriptedReply(
-            decision,
-            "robot_what_do_you_like_to_do",
-            expectedReplySnippet);
-        Assert.Equal("ScriptedResponse", decision.ContextUpdates![ChitchatRouteKey]);
-    }
-
-    [Theory]
     [InlineData("what halloween costume", "seasonal_halloween_costume", "I haven't thought much about it yet")]
     [InlineData("what is spring like", "seasonal_spring", "the days get longer")]
     [InlineData("what is summer like", "seasonal_summer", "going to the beach")]
@@ -1847,7 +1772,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("welcome back", "welcome_back", "it's nice to be here")]
     [InlineData("i'm home", "welcome_back", "it's nice to be here")]
     [InlineData("i'm back", "welcome_back", "it's nice to be here")]
     [InlineData("what are you thinking", "robot_what_are_you_thinking", "thinking about how fun, yet scary")]
@@ -5062,7 +4986,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "can you learn"
         });
 
-        Assert.Equal("robot_can_learn", decision.IntentName);
+        Assert.Equal("RI_JBO_CanLearn", decision.SkillPayload!["mim_id"]);
         Assert.Contains("learning comes from a combination", decision.ReplyText,
             StringComparison.OrdinalIgnoreCase);
     }
@@ -5293,7 +5217,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "can you work"
         });
 
-        Assert.Equal("robot_can_work", decision.IntentName);
+        Assert.Equal("RI_JBO_CanWork", decision.SkillPayload!["mim_id"]);
         Assert.Contains("function", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
     }
 

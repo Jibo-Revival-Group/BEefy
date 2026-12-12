@@ -34,6 +34,7 @@ public sealed class HelpIntentInteractionServiceTests
     [InlineData("how do i add a new user to the loop")]
     [InlineData("i wanna add somebody to the family")]
     [InlineData("how do i add some one to the lo")]
+    [InlineData("how do i add people")]
     public async Task AddPersonRequests_PointToBeacon(string transcript)
     {
         var decision = await Service().BuildDecisionAsync(new TurnContext { RawTranscript = transcript, NormalizedTranscript = transcript });

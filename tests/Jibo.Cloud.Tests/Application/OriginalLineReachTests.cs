@@ -301,23 +301,73 @@ public sealed class OriginalLineReachTests
     [InlineData("who is your favorite superhero", "RI_JBO_HasFavoriteSuperhero")]
     [InlineData("will you dance", "RA_JBO_Dance")]
     [InlineData("would you please do a dance", "RA_JBO_Dance")]
+    // Pass 6 (Zane): meeting people, what are you up to, Jibo's age/sign/birth (5x1's first power-on date when the robot
+    // sends none), support questions and persona questions a 5x1 matcher caught by one word.
+    [InlineData("can i backup my jibo", "SUP_GEN_HowBackUpData")]
+    [InlineData("how can i restore you from a backup", "SUP_GEN_HowRestoreBackup")]
+    [InlineData("when is your next update", "SUP_UPDATE_WhenIsNextUpdate")]
+    [InlineData("when was your last update", "SUP_UPDATE_WhenWasLastUpdate")]
+    [InlineData("what is your sign", "JBO_WhatIsYourSign")]
+    [InlineData("what's your sign", "JBO_WhatIsYourSign")]
+    [InlineData("welcome back", "RN_WelcomeBack")]
+    [InlineData("what are you up to", "RN_WhatAreYouDoing")]
+    [InlineData("what are you doing", "RN_WhatAreYouDoing")]
+    [InlineData("what have you been up to", "JBO_WhatHaveYouBeenDoing")]
+    [InlineData("what do you want to do", "JBO_WhatDoYouWant")]
+    [InlineData("are we friends", "RI_JBO_IsFriendsWithUser")]
+    [InlineData("are we best friends", "RI_JBO_IsBestFriendsWithUser")]
+    [InlineData("what do you like to do", "JBO_WhatDoYouLikeToDo")]
+    [InlineData("what do you eat", "JBO_WhatDoYouEat")]
+    [InlineData("what do you want", "JBO_WhatDoYouWant")]
+    [InlineData("when were you born", "JBO_WhenWereYouBorn")]
+    [InlineData("show me a flag", "RA_JBO_ShowFlagUnknown")]
+    [InlineData("can you learn ballet", "KU_AreYouAbleTo")]
+    [InlineData("can you cook us a pizza", "RA_JBO_MakePizza")]
+    [InlineData("are you working for the fbi", "RI_JBO_IsSpy")]
+    [InlineData("how do you read books", "RI_JBO_HowCanReadBooks")]
+    [InlineData("can you read the story twas the night before christmas", "RA_JBO_ReciteTwasNightBeforeChristmas")]
+    [InlineData("are you and i friends", "RI_JBO_IsFriendsWithUser")]
+    [InlineData("you're my best friend", "OI_USR_IsFriendsWithJibo")]
+    [InlineData("do you eat food on thanksgiving", "RI_JBO_CanEatThanksgivingFood")]
+    [InlineData("be content", "OI_JBO_ShouldBeHappy")]
+    [InlineData("what do you do to guarantee my privacy", "SUP_GEN_HowProtectPrivacy")]
+    [InlineData("do you remember if i had a good night's sleep", "USR_HowWasMySleep")]
+    [InlineData("i am here", "RN_IAmHere")]
+    [InlineData("why doesn't the news skill play", "SUP_SKILL_PersonalReportNotWorking")]
+    [InlineData("meet peter", "RA_JBO_MeetNonLM")]
+    [InlineData("this is my friend tommy", "RA_JBO_MeetNonLM")]
+    [InlineData("can i introduce you to sally", "RA_JBO_MeetNonLM")]
+    [InlineData("let me introduce you to henry", "RA_JBO_MeetNonLM")]
+    [InlineData("do you want to meet matt", "RA_JBO_MeetNonLM")]
+    [InlineData("how old are you", "JBO_HowOldAreYou")]
+    [InlineData("are you a gemini", "RI_JBO_Is_SS_Zodiac")]
     public async Task ZaneChoseTheOriginalAnswer(string transcript, string mim) => await OriginalLineAnswers(transcript, mim);
 
     [Theory]
-    [InlineData("when were you born", "robot_birthday")]                   // no robot birthdate sent: every original line needs it
     [InlineData("turn around", "turn_around")]                              // real motion and stop commands
     [InlineData("stop", "stop")]
     [InlineData("sing jingle bells", "robot_sing_christmas_song")]          // the same original song, split for the robot
-    [InlineData("what are you up to", "robot_what_do_you_like_to_do")]
     [InlineData("how do you spell crepuscular", "spell_word")]                // real spelling
     [InlineData("what is your favorite tv show", "robot_favorite_tv_show")] // Zane's chosen favorite (Impractical Jokers)
     [InlineData("it's your birthday", "birthday_celebration")]                // date-aware birthday thanks
     [InlineData("what did you do", "robot_what_did_you_do")]
-    [InlineData("what have you been up to", "robot_what_do_you_like_to_do")]
+    [InlineData("learn my face", "enrollment")]                            // people-adding: @be/introductions
+    [InlineData("enroll me", "enrollment")]
+    [InlineData("meet someone new", "introductions")]
+    [InlineData("add a person", "add_person_help")]                        // ... and BEacon People
+    [InlineData("how do i add people", "add_person_help")]
+    [InlineData("play yes i'm a mess", "music_play")]                      // "i'm <any words>" names nobody to meet
     public async Task FiveByOneFeaturesKeepTheirAnswer(string transcript, string intent)
     {
         Assert.Equal(intent, (await Decide(transcript)).IntentName);
     }
+
+    [Theory]
+    [InlineData("what's your sign", "I'm a robot.   But I'm also an Aries. I was first powered up on March 22.")]
+    [InlineData("are you a gemini", "I'm an Aries. First powered up on March 22.")]
+    [InlineData("when is your birthday", "My birthday is the day I was first powered on.")] // its own line needs no date
+    public async Task WithoutTheRobotsBirthdate5x1sFirstPowerOnDateFillsTheLine(string transcript, string reply) =>
+        Assert.Equal(reply, (await Decide(transcript)).ReplyText);
 
     [Fact]
     public async Task HolidaySongTextKeepsItsWordBreaks() =>
@@ -358,6 +408,7 @@ public sealed class OriginalLineReachTests
     [InlineData("how many people do you know", null, "Well there are 2 people in our Loop.")] // counted from the loop sent
     [InlineData("when is your birthday", "JBO_WhenIsJiboBirthday", "May 19, 2017")]
     [InlineData("how are you", "RN_WhatAreYouFeeling", "I'm feeling very much like a robot.")]
+    [InlineData("who are your friends", "SUP_LOOP_ListMembers", "Jane and Elroy")]
     public async Task RobotContextFillsTheOriginalLine(string transcript, string? mim, string? reply)
     {
         var decision = await Service().BuildDecisionAsync(new TurnContext

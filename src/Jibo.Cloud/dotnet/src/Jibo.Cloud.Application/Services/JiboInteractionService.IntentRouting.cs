@@ -408,6 +408,7 @@ public sealed partial class JiboInteractionService
         if (MatchesAny(
                 loweredTranscript,
                 "add a person",
+                "add people",
                 "add a new person",
                 "add another person",
                 "add someone",

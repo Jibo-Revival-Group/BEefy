@@ -43,6 +43,16 @@ public sealed partial class JiboInteractionService
         "robot_knowledge", "robot_can_get_tired", "robot_is_curious", "robot_how_do_you_work", "how_are_you", "robot_identity"
     };
 
+    // Zane (Dec 12 2026, pass 6): these also give way to the original line, known-unknowns included, as the original
+    // answered them: meeting people ("meet peter"), what are you up to, Jibo's age and sign, and questions a matcher caught
+    // by one word ("are you working for the fbi" is RI_JBO_IsSpy, "can you learn ballet" KU_AreYouAbleTo).
+    private static readonly HashSet<string> OriginalAnswerIntents = new(StringComparer.Ordinal)
+    {
+        "introductions", "robot_what_do_you_like_to_do", "robot_how_old_are_you", "robot_what_is_your_sign", "robot_can_learn",
+        "robot_can_read", "robot_can_cook", "robot_can_work", "robot_best_friends", "robot_what_do_you_eat",
+        "robot_what_wants_to_do", "robot_job", "good_night", "welcome_back"
+    };
+
     private static bool IsOriginalPersonaIntent(string intent) => OriginalPersonaIntents.Contains(intent)
         || intent.StartsWith("robot_favorite_", StringComparison.Ordinal) || intent.StartsWith("robot_least_favorite_", StringComparison.Ordinal)
         || intent.StartsWith("robot_likes_", StringComparison.Ordinal) || intent.StartsWith("seasonal_", StringComparison.Ordinal);
@@ -50,10 +60,6 @@ public sealed partial class JiboInteractionService
     private static bool OriginalLineBeatsQuickMatch(string semanticIntent, string lowered)
     {
         var parsed = NativeGrammar.Instance.Parse(lowered, ["launch"], []);
-        // "what are you doing for halloween" (RI_JBO_PlansForHalloween) and "what are you doing tomorrow"
-        // (RI_JBO_PlansForFutureTimes) name a holiday or a time to come; plain "what are you up to" stays 5x1's.
-        var holidayLine = semanticIntent == "robot_what_do_you_like_to_do" && (parsed?.Entities.ContainsKey("Holiday") == true
-            || parsed?.Intent == "doesJiboHavePlansForEvent" && parsed.Entities.GetValueOrDefault("Timeframe") as string is not "Now");
         // A plans or past-activity question about a holiday or another named time ("what did you do for easter", "what were
         // you doing yesterday": JBO_WhatDidYouDo) has its own original line, whichever robot_ matcher caught it; open
         // "what did you do" / "what have you been up to" (RecentPast, Day) stay 5x1's.
@@ -63,11 +69,18 @@ public sealed partial class JiboInteractionService
                 || parsed.Intent == "doesJiboHavePlansForEvent" && timeframe is not (null or "Now")
                 || parsed.Intent == "whatDidJiboAction" && timeframe == "Past");
         var persona = IsOriginalPersonaIntent(semanticIntent);
-        if (!QuickChitchatIntents.Contains(semanticIntent) && !holidayLine && !plansLine && !persona
-            && semanticIntent is not ("measurement_conversion" or "robot_what_it_is_like_being_a_robot")) return false;
+        var always = OriginalAnswerIntents.Contains(semanticIntent);
+        // "play yes i'm a mess": the introductions rule takes any words as a name (LOOPMEMBER, GivenName=''); nobody is met.
+        if (parsed?.Intent == "enrollment" && parsed.Entities.GetValueOrDefault("GivenName") is "") return false;
         var entry = parsed is null ? null : NativeCommandRegistry.Instance.Resolve(parsed);
         var mim = entry?.Memo.ValueKind == System.Text.Json.JsonValueKind.Object && entry.Memo.TryGetProperty("mim", out var id)
             ? id.GetString() ?? "" : "";
+        // A support question about a feature ("why doesn't the news skill play": SUP_SKILL_PersonalReportNotWorking) gets the
+        // original help line instead of starting the feature; 5x1's own add-a-person help (BEacon People) stays.
+        if (mim.StartsWith("SUP_", StringComparison.Ordinal) && semanticIntent is not ("chat" or "add_person_help") && IsScriptedChitchatMim(entry))
+            return true;
+        if (!QuickChitchatIntents.Contains(semanticIntent) && !plansLine && !persona && !always
+            && semanticIntent is not ("measurement_conversion" or "robot_what_it_is_like_being_a_robot")) return false;
         // A known-unknown (KU_*: "I haven't learned a dislike for that") says less than 5x1's own answer.
         if (persona && mim.StartsWith("KU_", StringComparison.Ordinal)) return false;
         if (persona && (mim == "PR_Nevermind" && semanticIntent == "stop"
@@ -79,13 +92,14 @@ public sealed partial class JiboInteractionService
         // CES questions have the original Jibo's own CES facts (JF_*), whichever matcher caught the words.
         if (mim.StartsWith("JF_", StringComparison.Ordinal)) return true;
         if (semanticIntent is "measurement_conversion" or "robot_what_it_is_like_being_a_robot") return false;
+        if (always) return mim != "CC_Fallback";
         // Generic catch-alls, real features and songs 5x1 can really play stay 5x1's; so does the favorite TV show.
         if (mim is "CC_Fallback" or "KU_AreYouAbleTo" or "KU_DoYouHaveThing" or "KU_DoYouWantThing" or "KU_DoYouLike"
             or "KU_WhatIsYourFavorite" or "KU_WhoIsYourFavorite" or "RA_JBO_Calendar" or "RA_JBO_Traffic"
             // Real spelling, and the date-aware birthday thanks 5x1 answers itself.
             or "JBO_HowDoYouSpell" or "RN_HappyBirthdayToJibo" or "RI_JBO_HasFavoriteTVShow"
             // 5x1 already plays these same original lines under its own intent names.
-            or "JBO_WhatDoYouWant" or "RI_JBO_HasFriends" or "RI_JBO_IsFriendsWithUser" or "RI_JBO_CanSee"
+            or "RI_JBO_HasFriends" or "RI_JBO_CanSee"
             or "RI_JBO_CanTalk" or "RI_JBO_CanHear"
             || mim.StartsWith("RA_JBO_Sing", StringComparison.Ordinal) && semanticIntent != "robot_sing_christmas_song"
             // 5x1 already sings these original song MIMs, split for the robot's speech length.
