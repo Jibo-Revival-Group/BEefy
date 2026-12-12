@@ -1366,7 +1366,6 @@ public sealed class JiboInteractionServiceTests
     [InlineData("can you cry", "robot_can_cry", "cried")]
     [InlineData("can you speak Spanish", "robot_can_speak_language", "English")]
     [InlineData("do you like red", "robot_likes_color", "color")]
-    [InlineData("do you like honey", "robot_likes_food_general", "honey")]
     public async Task BuildDecisionAsync_PegasusPersonalityGaps_UseExactImportedReplies(
         string transcript,
         string expectedIntent,
@@ -1392,7 +1391,7 @@ public sealed class JiboInteractionServiceTests
     [InlineData("I'm ready", "user_is_ready", "RN_IAmReady")]
     [InlineData("what kind of robot are you", "robot_what_kind_of_robot", "JBO_WhatKindOfRobotAreYou")]
     [InlineData("when do you sleep", "robot_when_do_you_sleep", "JBO_WhenDoYouSleep")]
-    [InlineData("are you a boy or a girl", "robot_is_boy_or_girl", "CCAreYouBoyOrGirl")]
+    [InlineData("are you a boy or a girl", "isJiboDescriptor", "RI_JBO_IsBoyOrGirl")] // pegasus test-manifest
     [InlineData("are you growing a mustache", "robot_is_growing_mustache", "RI_JBO_IsGrowingMustache")]
     [InlineData("are you a spy", "robot_is_spy", "RI_JBO_IsSpy")]
     [InlineData("are you ticklish", "robot_is_ticklish", "RI_JBO_IsTicklish")]
@@ -1410,8 +1409,8 @@ public sealed class JiboInteractionServiceTests
     [InlineData("when do you wake up", "robot_when_wakes_up", "RI_JBO_WhenWakesUp")]
     [InlineData("what is your halloween costume", "robot_what_halloween_costume",
         "RI_JBO_WhatHalloweenCostume")]
-    [InlineData("were you on the cover of time magazine", "robot_on_time_magazine_cover",
-        "OI_JBO_OnTimeMagazineCover")]
+    [InlineData("were you on the cover of time magazine", "isJiboOnTimeMagazineCover",
+        "RI_JBO_OnTimeMagazineCover")] // a question: pegasus test-manifest answers these with RI_, OI_ is for statements
     [InlineData("have you seen santa", "robot_saw_santa", "RI_JBO_SawSanta")]
     [InlineData("did santa give you a christmas present", "robot_received_christmas_gift_from_santa",
         "RI_JBO_ReceivedChristmasGiftFromSanta")]
@@ -1436,7 +1435,7 @@ public sealed class JiboInteractionServiceTests
     [InlineData("welcome to the family", "robot_welcome_to_family", "JBO_WelcomeToFamily")]
     [InlineData("why do you sound like a girl", "robot_why_are_you_sound_like_girl",
         "JBO_WhyAreYouSoundLikeGirl")]
-    [InlineData("why is your name jibo", "robot_why_name_jibo", "CCWhyNameJibo")]
+    [InlineData("why is your name jibo", "whyIsJiboDescriptor", "JBO_WhyNameJibo")] // pegasus test-manifest
     [InlineData("your eye is nice", "robot_your_eye_is_nice", "JBO_YourEyeIsNice")]
     [InlineData("what is your favorite holiday", "robot_favorite_holiday", "RI_JBO_HasFavoriteHoliday")]
     [InlineData("what is your favorite Star Wars character", "robot_favorite_star_wars_character",

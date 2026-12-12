@@ -155,6 +155,8 @@ internal static class LegacyMimIntentResolver
         return TryFuzzyMatch(catalog, intentName);
     }
 
+    internal static IEnumerable<string> MimIdCandidates(string intentName) => GenerateMimIdCandidates(intentName);
+
     private static IEnumerable<string> GenerateMimIdCandidates(string intentName)
     {
         if (ExplicitMimIds.TryGetValue(intentName, out var explicitId))

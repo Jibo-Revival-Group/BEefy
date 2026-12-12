@@ -2294,7 +2294,11 @@ public sealed partial class JiboInteractionService
 
         if (IsDateRequest(loweredTranscript)) return "date";
 
-        if (TryResolvePegasusPersonalityGap(loweredTranscript, out var pegasusGapIntent))
+        // A gap answer is for sentences the original grammar has no line for: "are you ready for black friday" and "do you
+        // like bananas" have their own (JF_ReadyForBlackFriday, RI_JBO_LikesBananas).
+        if (TryResolvePegasusPersonalityGap(loweredTranscript, out var pegasusGapIntent) &&
+            (SpecificOriginalMim(loweredTranscript) is not { } originalMim ||
+             LegacyMimIntentResolver.MimIdCandidates(pegasusGapIntent!).Contains(originalMim, StringComparer.OrdinalIgnoreCase)))
             return pegasusGapIntent!;
 
         return MatchesAny(loweredTranscript, AsrCommandCatalog.Greeting) ? "hello" : "chat";
@@ -2304,13 +2308,15 @@ public sealed partial class JiboInteractionService
     private static bool HasSpecificOriginalFavorite(string loweredTranscript) => HasSpecificOriginalLine(loweredTranscript);
 
     // True when the original grammar has its own scripted line for the sentence, not just a generic catch-all.
-    private static bool HasSpecificOriginalLine(string loweredTranscript)
+    private static bool HasSpecificOriginalLine(string loweredTranscript) => SpecificOriginalMim(loweredTranscript) is not null;
+
+    private static string? SpecificOriginalMim(string loweredTranscript)
     {
         var parsed = NativeGrammar.Instance.Parse(loweredTranscript, ["launch"], []);
         var entry = parsed is null ? null : NativeCommandRegistry.Instance.Resolve(parsed);
         return IsScriptedChitchatMim(entry)
-            && entry!.Memo.GetProperty("mim").GetString() is not ("KU_WhatIsYourFavorite" or "KU_WhoIsYourFavorite"
-                or "KU_DoYouLike" or "CC_Fallback" or "KU_AreYouAbleTo" or "KU_DoYouHaveThing" or "KU_DoYouWantThing");
+            && entry!.Memo.GetProperty("mim").GetString() is { } mim and not ("KU_WhatIsYourFavorite" or "KU_WhoIsYourFavorite"
+                or "KU_DoYouLike" or "CC_Fallback" or "KU_AreYouAbleTo" or "KU_DoYouHaveThing" or "KU_DoYouWantThing") ? mim : null;
     }
 
     private static bool TryResolvePegasusPersonalityGap(

@@ -32,6 +32,12 @@ public sealed class OriginalLineReachTests
     [InlineData("what are you doing next year", "RI_JBO_PlansForFutureTimes")]
     [InlineData("do you want some pretzels", "RI_JBO_Wants_SS_FoodGeneral")]     // "SomeFoodGeneral" named from the lists
     [InlineData("sing happy birthday for me", "RI_JBO_KnowsHappyBirthdaySong")]     // sung without a recognised name
+    [InlineData("do you feel ecstatic", "RI_JBO_IsHappy")]                         // `jibo.emotion == "NEUTRAL"` with spaces
+    [InlineData("will you be going to the saint patties day parties", "RI_JBO_IsGoingToHolidayParty")] // [pa(dd)|(tt)...]
+    [InlineData("where should i shop for christmas", "RI_USR_WhereShouldHolidayShop")] // tie goes to the answered reading
+    [InlineData("are you ready for black friday", "JF_ReadyForBlackFriday")]      // gap matchers yield to a specific line
+    [InlineData("do you like honey", "RI_JBO_Likes_SS_Condiment")]
+    [InlineData("what were you doing yesterday", "JBO_WhatDidYouDo")]             // a named past time
     public async Task OriginalLineAnswers(string transcript, string mim)
     {
         var decision = await Decide(transcript);
@@ -46,6 +52,9 @@ public sealed class OriginalLineReachTests
     [InlineData("what are you up to", "robot_what_do_you_like_to_do")]
     [InlineData("how do you spell crepuscular", "spell_word")]                // real spelling
     [InlineData("what is your favorite tv show", "robot_favorite_tv_show")] // Zane's chosen favorite
+    [InlineData("it's your birthday", "birthday_celebration")]                // date-aware birthday thanks
+    [InlineData("what did you do", "robot_what_did_you_do")]
+    [InlineData("what have you been up to", "robot_what_do_you_like_to_do")]
     public async Task FiveByOneFeaturesKeepTheirAnswer(string transcript, string intent)
     {
         Assert.Equal(intent, (await Decide(transcript)).IntentName);

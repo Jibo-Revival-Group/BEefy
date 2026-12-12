@@ -51,7 +51,15 @@ public sealed partial class JiboInteractionService
             _ => semanticIntent.StartsWith("seasonal_advice:", StringComparison.Ordinal)
                  && !SeasonalHolidayRouteBuilder.HasSeasonalAdvice(semanticIntent, catalog)
         };
-        if (!QuickChitchatIntents.Contains(semanticIntent) && !holidayLine) return false;
+        // A plans or past-activity question about a holiday or another named time ("what did you do for easter", "what were
+        // you doing yesterday": JBO_WhatDidYouDo) has its own original line, whichever robot_ matcher caught it; open
+        // "what did you do" / "what have you been up to" (RecentPast, Day) stay 5x1's.
+        var timeframe = parsed?.Entities.GetValueOrDefault("Timeframe") as string;
+        var plansLine = semanticIntent.StartsWith("robot_", StringComparison.Ordinal) && parsed is not null
+            && (parsed.Entities.ContainsKey("Holiday") && parsed.Intent is "doesJiboHavePlansForEvent" or "whatDidJiboAction"
+                || parsed.Intent == "doesJiboHavePlansForEvent" && timeframe is not (null or "Now")
+                || parsed.Intent == "whatDidJiboAction" && timeframe == "Past");
+        if (!QuickChitchatIntents.Contains(semanticIntent) && !holidayLine && !plansLine) return false;
         var entry = parsed is null ? null : NativeCommandRegistry.Instance.Resolve(parsed);
         if (!IsScriptedChitchatMim(entry)) return false;
         var mim = entry!.Memo.GetProperty("mim").GetString()!;
@@ -262,7 +270,12 @@ public sealed partial class JiboInteractionService
 
         var deterministicNative = semanticIntent == "chat" && !isSkillOwnedListen
             ? NativeGrammar.Instance.Parse(transcript) : null;
-        var executableNative = deterministicNative is not null && NativeCommandRegistry.Instance.Resolve(deterministicNative) is { OnRobot: true } registeredNative
+        var nativeEntry = deterministicNative is null ? null : NativeCommandRegistry.Instance.Resolve(deterministicNative);
+        // "it's your birthday": the original RN_HappyBirthdayToJibo is the date-aware birthday thanks 5x1 answers itself.
+        if (nativeEntry?.Memo is { ValueKind: System.Text.Json.JsonValueKind.Object } birthdayMemo
+            && birthdayMemo.TryGetProperty("mim", out var birthdayMim) && birthdayMim.GetString() == "RN_HappyBirthdayToJibo")
+            semanticIntent = "birthday_celebration";
+        var executableNative = nativeEntry is { OnRobot: true } registeredNative
             && registeredNative.Skill is "@be/hue-control" or "@be/exercise" or "@be/circuit-saver" or "@be/friendly-tips"
                 or "@be/tutorial" or "@be/ifttt" or "@be/surprises-ota" or "@be/who-am-i" or "@be/main-menu";
         if (semanticIntent == "chat" && !executableNative && !isYesNoTurn && !isSkillOwnedListen &&
