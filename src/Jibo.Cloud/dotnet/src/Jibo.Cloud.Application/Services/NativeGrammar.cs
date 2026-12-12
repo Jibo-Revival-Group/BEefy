@@ -108,9 +108,13 @@ public sealed class NativeGrammar
                 if (string.Equals(priority, "SKIP", StringComparison.OrdinalIgnoreCase)) continue;
                 var candidateScore = state.Specificity - state.Cost - (grammar.Name.StartsWith("fallback/", StringComparison.Ordinal) ? 100 : 0);
                 // An equally good reading of the same grammar that a skill answers beats one nothing answers ("where should i
-                // shop for christmas": whereShouldUserHolidayShop, not the unlisted whereShouldUserAction/HolidayShop).
+                // shop for christmas": whereShouldUserHolidayShop, not the unlisted whereShouldUserAction/HolidayShop), and
+                // one with its own line beats a partial recognition ("shutdown please" is SUP_SET_HowTurnOff, not PR_Please)
+                // or a catch-all known-unknown that ignores what the reading tagged ("that was disturbing" is
+                // OI_OTHER_IsTerrible, not KU_IDontLikeThing; plain "are you able to play curling" keeps KU_AreYouAbleTo).
                 if (candidateScore < score || candidateScore == score
-                    && !(grammar == bestGrammar && !Answered(StringValue(best!.Values, "intent")) && Answered(intent))) continue;
+                    && !(grammar == bestGrammar && (!Answered(StringValue(best!.Values, "intent")) && Answered(intent)
+                        || LosesTies(best) && !LosesTies(state)))) continue;
                 best = state; bestGrammar = grammar; score = candidateScore;
             }
         }
@@ -138,7 +142,19 @@ public sealed class NativeGrammar
         // "do you like aphids": the original parser named the thing from its semi-specific lists (Bug=Aphid).
         if (SemiSpecificIntents.Contains(resultIntent) && entities.Keys.All(k => k is "skill" or "domain")
             && SemiSpecificCategories.Find(words) is { } thing)
+        {
             entities[thing.Category] = thing.Value;
+            // When that list has no line of its own (Occupation=Cobbler -> KU_DoYouLike), do what pegasus did with the fallback
+            // NLU's entity: name it under the intent's semi-specific stem (GeneralLikes -> RI_JBO_Likes_SS), and chitchat
+            // picks a listed category that has a line (ProcessQueryNode.resolveSemiSpecificMim: Sweet).
+            if (KnownUnknown(resultIntent, entities) && NativeCommandRegistry.Instance.Commands.FirstOrDefault(c => c.Intent == resultIntent
+                    && c.Memo.ValueKind == System.Text.Json.JsonValueKind.Object && c.Memo.TryGetProperty("type", out var type)
+                    && type.GetString() == "SemiSpecificResponse") is { } stem)
+            {
+                entities.Remove(thing.Category);
+                entities[stem.Constraints[0].GetProperty("name").GetString()!] = thing.Value;
+            }
+        }
         return new(resultIntent, resultSkill, StringValue(entities, "domain"), rules is { Count: > 0 } ? rules : ["launch"],
             StringValue(best.Values, "priority"), entities);
     }
@@ -286,6 +302,25 @@ public sealed class NativeGrammar
     private static string SignatureSubs(Dictionary<string, Dictionary<string, object?>> values) => string.Join('\u001e', values.OrderBy(p => p.Key).Select(p => p.Key + Signature(p.Value)));
     private bool Equal(string a, string b, bool equivalent) => a == b || equivalent && _equivalents.TryGetValue(a, out var canonical) && _equivalents.GetValueOrDefault(b) == canonical;
     internal static string? StringValue(IReadOnlyDictionary<string, object?> values, string key) => values.GetValueOrDefault(key)?.ToString();
+    private static bool LosesTies(State state)
+    {
+        var entities = state.Values.Where(p => !p.Key.StartsWith('_') && p.Key is not ("intent" or "priority") && p.Value is string { Length: > 0 })
+            .ToDictionary(p => p.Key, p => (object?)((string)p.Value!).Trim(), StringComparer.Ordinal);
+        var entry = Resolve(StringValue(state.Values, "intent")?.Trim() ?? "", entities);
+        var mim = entry is null ? null : Mim(entry);
+        return mim?.StartsWith("PR_", StringComparison.Ordinal) == true || mim?.StartsWith("KU_", StringComparison.Ordinal) == true
+            && entities.Count > 0 && entry!.Constraints is { ValueKind: System.Text.Json.JsonValueKind.Array } c && c.GetArrayLength() == 0;
+    }
+
+    private static bool KnownUnknown(string intent, IReadOnlyDictionary<string, object?> entities) =>
+        Resolve(intent, entities) is { } entry && Mim(entry)?.StartsWith("KU_", StringComparison.Ordinal) == true;
+
+    private static NativeCommandRegistration? Resolve(string intent, IReadOnlyDictionary<string, object?> entities) =>
+        NativeCommandRegistry.Instance.Resolve(new(intent, null, null, ["launch"], null, entities));
+
+    private static string? Mim(NativeCommandRegistration entry) =>
+        entry.Memo.ValueKind == System.Text.Json.JsonValueKind.Object && entry.Memo.TryGetProperty("mim", out var mim) ? mim.GetString() : null;
+
     private static bool Answered(string? intent) => string.IsNullOrEmpty(intent) || NativeCommandRegistry.Instance.Commands.Any(c => c.Intent == intent.Trim());
     internal static string[] Tokenize(string text) => Regex.Matches(text.ToLowerInvariant().Replace('’', '\''), @"[\p{L}\p{N}_]+(?:[':.&/-][\p{L}\p{N}_]+)*")
         .Select(m => m.Value).ToArray();
