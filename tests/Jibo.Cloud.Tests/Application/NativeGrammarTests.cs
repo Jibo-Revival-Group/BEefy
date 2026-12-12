@@ -78,6 +78,17 @@ public sealed class NativeGrammarTests
         Assert.Equal(intent, result.Intent);
     }
 
+    [Theory]
+    [InlineData("pa(dd)|(tt)(y?(?(\\')s))|(ies)", "patties", true)] // | joins its two neighbours, as in the rules
+    [InlineData("pa(dd)|(tt)(y?(?(\\')s))|(ies)", "paddy's", true)]
+    [InlineData("c|w|(sh)ould", "should", true)]
+    [InlineData("c|w|(sh)ould", "c", false)]
+    [InlineData("what?(?(\\')s|(re))", "what're", true)]
+    public void ClassAlternationBindsTightly(string body, string word, bool matches)
+    {
+        Assert.Equal(matches, NativeGrammar.ClassMatches(body, word));
+    }
+
     [Fact]
     public void ClassMatchTimeoutIsANoMatchNotACrash()
     {

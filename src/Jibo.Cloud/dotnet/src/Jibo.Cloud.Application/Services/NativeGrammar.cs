@@ -107,7 +107,10 @@ public sealed class NativeGrammar
                 var priority = StringValue(state.Values, "priority");
                 if (string.Equals(priority, "SKIP", StringComparison.OrdinalIgnoreCase)) continue;
                 var candidateScore = state.Specificity - state.Cost - (grammar.Name.StartsWith("fallback/", StringComparison.Ordinal) ? 100 : 0);
-                if (candidateScore <= score) continue;
+                // An equally good reading of the same grammar that a skill answers beats one nothing answers ("where should i
+                // shop for christmas": whereShouldUserHolidayShop, not the unlisted whereShouldUserAction/HolidayShop).
+                if (candidateScore < score || candidateScore == score
+                    && !(grammar == bestGrammar && !Answered(StringValue(best!.Values, "intent")) && Answered(intent))) continue;
                 best = state; bestGrammar = grammar; score = candidateScore;
             }
         }
@@ -283,30 +286,37 @@ public sealed class NativeGrammar
     private static string SignatureSubs(Dictionary<string, Dictionary<string, object?>> values) => string.Join('\u001e', values.OrderBy(p => p.Key).Select(p => p.Key + Signature(p.Value)));
     private bool Equal(string a, string b, bool equivalent) => a == b || equivalent && _equivalents.TryGetValue(a, out var canonical) && _equivalents.GetValueOrDefault(b) == canonical;
     internal static string? StringValue(IReadOnlyDictionary<string, object?> values, string key) => values.GetValueOrDefault(key)?.ToString();
+    private static bool Answered(string? intent) => string.IsNullOrEmpty(intent) || NativeCommandRegistry.Instance.Commands.Any(c => c.Intent == intent.Trim());
     internal static string[] Tokenize(string text) => Regex.Matches(text.ToLowerInvariant().Replace('’', '\''), @"[\p{L}\p{N}_]+(?:[':.&/-][\p{L}\p{N}_]+)*")
         .Select(m => m.Value).ToArray();
 
     internal static bool ClassMatches(string body, string word)
     {
-        // Bracket expressions concatenate characters; ? is a prefix optional operator.
+        // Bracket expressions concatenate characters; ? is a prefix optional operator. As in the rest of the rule
+        // language, | joins only its two neighbouring atoms: [pa(dd)|(tt)(y?(?(\')s))|(ies)] is patty/patties/paddy's,
+        // [c|w|(sh)ould] is could/would/should.
         var index = 0;
         string Expression(char stop = '\0')
         {
-            var result = new StringBuilder();
+            var atoms = new List<string>();
+            var alternative = false;
             while (index < body.Length && body[index] != stop)
             {
                 var c = body[index++];
                 if (char.IsWhiteSpace(c)) continue;
-                if (c == '|') { result.Append('|'); continue; }
+                if (c == '|') { alternative = atoms.Count > 0; continue; }
                 var optional = c == '?';
                 if (optional && index < body.Length) c = body[index++];
                 string atom;
                 if (c == '(') { atom = "(?:" + Expression(')') + ")"; index++; }
                 else if (c == '\\' && index < body.Length) atom = Regex.Escape(body[index++].ToString());
                 else atom = Regex.Escape(c.ToString());
-                result.Append(optional ? "(?:" + atom + ")?" : atom);
+                if (optional) atom = "(?:" + atom + ")?";
+                if (alternative) atoms[^1] = "(?:" + atoms[^1] + "|" + atom + ")";
+                else atoms.Add(atom);
+                alternative = false;
             }
-            return result.ToString();
+            return string.Concat(atoms);
         }
         try { return Regex.IsMatch(word, "^(?:" + Expression() + ")$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)); }
         catch (RegexMatchTimeoutException) { return false; } // a CPU stall must not fail the whole turn
