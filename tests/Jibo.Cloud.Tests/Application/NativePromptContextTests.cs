@@ -26,4 +26,25 @@ public sealed class NativePromptContextTests
         Assert.True(NativePromptContext.Matches("!!referent && referent.gender == 'female'", values, context));
         Assert.False(NativePromptContext.Matches("referent.gender == 'male'", values, context));
     }
+
+    [Fact]
+    public void EvaluatesConditionsLikeTheOriginalJavaScript()
+    {
+        // pegasus evaluated prompt conditions as JavaScript over PromptData (baseskill Slimmer.generatePlay).
+        var turn = new TurnContext { Attributes = new Dictionary<string, object?> { ["context"] = """
+            {"data":{"runtime":{"location":{"iso":"2026-03-01T12:00:00Z"},
+            "loop":{"jibo":{"id":"j","birthdate":"2020-01-01"},"users":[{"id":"a","firstName":"Amber"},{"id":"b","firstName":"Ben"}]}}}}
+            """ } };
+        var values = new Dictionary<string, string>();
+        NativePromptContext.Populate(turn, values);
+        var context = new LegacyMimConditionEvaluator.Context(null, null, new DateOnly(2026, 3, 1));
+        Assert.True(NativePromptContext.Matches("!!jibo && !jibo.isBirthday", values, context));
+        Assert.False(NativePromptContext.Matches("!!jibo && jibo.isBirthday && jibo.age.days.value > 1", values, context));
+        Assert.True(NativePromptContext.Matches("jibo.age.value == 6 && jibo.age.days.value > 1", values, context));
+        Assert.True(NativePromptContext.Matches("loop.count > 1 && !!loop.list", values, context));
+        Assert.False(NativePromptContext.Matches("loop.count == 1", values, context));
+        // A property of a missing speaker throws in JavaScript, so the prompt is not valid.
+        Assert.False(NativePromptContext.Matches("!speaker.isBirthday", values, context));
+        Assert.True(NativePromptContext.Matches("!speaker", values, context));
+    }
 }

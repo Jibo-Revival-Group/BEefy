@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Jibo.Runtime.Abstractions;
@@ -81,24 +82,52 @@ internal static class NativePromptContext
     internal static bool Matches(string? condition, Dictionary<string, string> values, LegacyMimConditionEvaluator.Context context)
     {
         if (string.IsNullOrWhiteSpace(condition)) return true;
-        // Reduce runtime predicates to booleans; the existing evaluator handles boolean composition and seasonal ranges.
-        var reduced = Regex.Replace(condition, @"(?<key>[\w.]+)\s*(?<op>===|!==|==|!=)\s*(?<value>""[^""]*""|'[^']*'|[\w.]+)", match =>
+        // Pegasus evaluates conditions as JavaScript over PromptData (baseskill Slimmer.generatePlay): reduce the runtime
+        // predicates to booleans; the existing evaluator handles boolean composition and seasonal ranges.
+        var reduced = Regex.Replace(condition, @"(?<key>[\w.]+)\s*(?<op>===|!==|==|!=|>=|<=|>|<)\s*(?<value>""[^""]*""|'[^']*'|-?\d*\.?\d+|[\w.]+)", match =>
         {
             var key = match.Groups["key"].Value;
-            if (key is "holiday" or "holidayClaim" or "pod" or "podClaim" or "jibo.emotion") return match.Value;
+            if (Kept(key)) return match.Value;
             var raw = match.Groups["value"].Value;
-            var expected = raw.StartsWith('\'') || raw.StartsWith('"') ? raw[1..^1] : values.GetValueOrDefault(raw);
-            var equal = values.TryGetValue(key, out var actual) && actual == expected;
-            return (match.Groups["op"].Value.Contains('!') ? !equal : equal) ? "true" : "false";
+            var op = match.Groups["op"].Value;
+            var expected = raw.StartsWith('\'') || raw.StartsWith('"') ? raw[1..^1] : Lookup(values, raw) ?? raw;
+            var actual = Lookup(values, key);
+            if (op is ">" or "<" or ">=" or "<=")
+                return actual is not null && double.TryParse(actual, CultureInfo.InvariantCulture, out var a)
+                    && double.TryParse(expected, CultureInfo.InvariantCulture, out var b)
+                    && (op == ">" ? a > b : op == "<" ? a < b : op == ">=" ? a >= b : a <= b) ? "true" : "false";
+            var equal = actual is not null && actual == expected;
+            return (op.Contains('!') ? !equal : equal) ? "true" : "false";
         });
-        reduced = Regex.Replace(reduced, @"(?<neg>!!|!)\s*(?<key>loop\.owner|location\.city|referent|speaker)(?![\w.])", match =>
+        // "!!jibo", "!jibo.isBirthday", "!!loop.list": JavaScript truthiness. A property of a missing object throws in
+        // pegasus, which makes the prompt invalid.
+        reduced = Regex.Replace(reduced, @"(?<neg>!!|!)\s*(?<key>[A-Za-z_][\w.]*)(?![\w.(])", match =>
         {
             var key = match.Groups["key"].Value;
-            var present = values.TryGetValue(key, out var value) && value.Length > 0
-                || values.Any(p => p.Key.StartsWith(key + ".", StringComparison.Ordinal) && p.Value.Length > 0);
-            var yes = match.Groups["neg"].Value == "!" ? !present : present;
-            return yes ? "true" : "false";
+            if (Kept(key)) return match.Value;
+            var dot = key.LastIndexOf('.');
+            if (match.Groups["neg"].Value == "!" && dot > 0 && !Truthy(values, key[..dot])) return "false";
+            return (match.Groups["neg"].Value == "!") != Truthy(values, key) ? "true" : "false";
         });
+        // A bare runtime value ("jibo.isBirthday", "referent.gender") is its truthiness.
+        reduced = Regex.Replace(reduced, @"(?<=^|[(&|]\s*)(?<key>[A-Za-z_][\w.]*)(?=\s*(?:$|[)&|]))", match =>
+            Kept(match.Groups["key"].Value) || match.Value is "true" or "false" ? match.Value : Truthy(values, match.Value) ? "true" : "false");
         return LegacyMimConditionEvaluator.Matches(reduced, context);
     }
+
+    // Left to LegacyMimConditionEvaluator, which reads them from its own context.
+    private static bool Kept(string key) => key is "holiday" or "holidayClaim" or "pod" or "podClaim" or "jibo.emotion" or "loopMember";
+
+    // PromptData's NL values: "jibo.age.value" is the age in years, "jibo.age.days.value" in days.
+    private static string? Lookup(Dictionary<string, string> values, string key)
+    {
+        if (values.TryGetValue(key, out var value)) return value;
+        if (!key.EndsWith(".value", StringComparison.Ordinal)) return null;
+        var number = key[..^".value".Length];
+        return values.GetValueOrDefault(number.EndsWith(".age", StringComparison.Ordinal) ? number + ".years" : number);
+    }
+
+    private static bool Truthy(Dictionary<string, string> values, string key) =>
+        Lookup(values, key) is { } value ? value is not ("" or "false" or "0")
+            : values.Any(p => p.Key.StartsWith(key + ".", StringComparison.Ordinal) && p.Value.Length > 0);
 }
