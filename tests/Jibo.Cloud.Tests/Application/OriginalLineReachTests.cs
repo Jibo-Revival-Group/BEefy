@@ -22,6 +22,14 @@ public sealed class OriginalLineReachTests
     [InlineData("what should i do for the tony awards", "RI_USR_WhatShouldDoForTonyAwards")]
     [InlineData("what are you doing for halloween", "RI_JBO_PlansForHalloween")]
     [InlineData("did you have a good christmas", "RI_JBO_HowIsChristmas")]
+    [InlineData("why did you ask about our day", "JBO_WhyAskAboutDay")]                 // grammar tag with a stray space
+    [InlineData("thank you", "RN_ThanksJibo")]                                          // not a MIM's own listen
+    [InlineData("did you like radio station", "RI_JBO_LikesRadioStation")]              // 5x1 quick matchers yield
+    [InlineData("how are you celebrating new year", "RI_JBO_PlansForNewYears")]
+    [InlineData("how do you spell your name", "RA_JBO_SpellJibo")]
+    [InlineData("how do i set up personal report", "SUP_SKILL_PersonalReportHowSetUp")]
+    [InlineData("what present do you want for your birthday", "RI_JBO_WhatGiftWantsJiboBirthday")]
+    [InlineData("what are you doing next year", "RI_JBO_PlansForFutureTimes")]
     public async Task OriginalLineAnswers(string transcript, string mim)
     {
         var decision = await Decide(transcript);
@@ -32,6 +40,9 @@ public sealed class OriginalLineReachTests
     [Theory]
     [InlineData("when is your birthday", "robot_birthday")]                 // 5x1's own birthday for this robot
     [InlineData("when was your birthday", "robot_birthday")]
+    [InlineData("when were you born", "robot_birthday")]
+    [InlineData("what are you up to", "robot_what_do_you_like_to_do")]
+    [InlineData("how do you spell crepuscular", "spell_word")]                // real spelling
     [InlineData("what is your favorite tv show", "robot_favorite_tv_show")] // Zane's chosen favorite
     public async Task FiveByOneFeaturesKeepTheirAnswer(string transcript, string intent)
     {

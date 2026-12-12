@@ -30,17 +30,22 @@ public sealed partial class JiboInteractionService
     {
         "joke", "radio_genre", "music_play", "time", "calendar", "weather", "introductions", "hello", "snapshot",
         "robot_identity", "define_word", "robot_can_see", "robot_can_talk", "robot_can_hear", "robot_has_friends",
-        "robot_is_friends_with_user", "robot_desire"
+        "robot_is_friends_with_user", "robot_desire", "radio", "personal_report", "how_are_you",
+        "birthday_celebration", "spell_word", "goodbye"
     };
 
     private static bool OriginalLineBeatsQuickMatch(string semanticIntent, string lowered, JiboExperienceCatalog catalog)
     {
         var parsed = NativeGrammar.Instance.Parse(lowered, ["launch"], []);
-        // "what are you doing for halloween" (RI_JBO_PlansForHalloween) and "did you have a good christmas"
-        // (RI_JBO_HowIsChristmas) name a holiday; plain "what are you up to" and "happy holidays" stay 5x1's.
+        // "what are you doing for halloween" (RI_JBO_PlansForHalloween), "what are you doing tomorrow"
+        // (RI_JBO_PlansForFutureTimes) and "did you have a good christmas" (RI_JBO_HowIsChristmas) name a holiday or a
+        // time to come; plain "what are you up to", "what have you been up to" and "happy holidays" stay 5x1's. So does
+        // the birthday date, but not "what do you want for your birthday".
         var holidayLine = semanticIntent switch
         {
-            "robot_what_do_you_like_to_do" => parsed?.Entities.ContainsKey("Holiday") == true,
+            "robot_what_do_you_like_to_do" => parsed?.Entities.ContainsKey("Holiday") == true
+                || parsed?.Intent == "doesJiboHavePlansForEvent" && parsed.Entities.GetValueOrDefault("Timeframe") as string is not "Now",
+            "robot_birthday" => parsed?.Entities.ContainsKey("Holiday") == true && parsed.Intent != "whenIsEvent",
             "seasonal_holiday_greeting" => parsed?.Intent == "howIsTimeframe",
             // "what should i do for the tony awards" when 5x1's seasonal advice has no line for it
             _ => semanticIntent.StartsWith("seasonal_advice:", StringComparison.Ordinal)
@@ -54,6 +59,8 @@ public sealed partial class JiboInteractionService
         if (mim is "CC_Fallback" or "KU_AreYouAbleTo" or "KU_DoYouHaveThing" or "KU_DoYouWantThing" or "KU_DoYouLike"
             or "KU_WhatIsYourFavorite" or "KU_WhoIsYourFavorite" or "RA_JBO_TellAJoke" or "RA_JBO_Calendar"
             or "RA_JBO_Traffic"
+            // Real spelling, and the date-aware birthday thanks 5x1 answers itself.
+            or "JBO_HowDoYouSpell" or "RN_HappyBirthdayToJibo"
             // 5x1 already plays these same original lines under its own intent names.
             or "JBO_WhatDoYouWant" or "RI_JBO_HasFriends" or "RI_JBO_IsFriendsWithUser" or "RI_JBO_CanSee"
             or "RI_JBO_CanTalk" or "RI_JBO_CanHear" || mim.StartsWith("RA_JBO_Sing", StringComparison.Ordinal)) return false;
