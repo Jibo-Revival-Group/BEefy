@@ -43,6 +43,9 @@ public sealed partial class JiboInteractionService
             var names = ResolveGreetingPresenceProfile(turn).LoopUserFirstNames.Values.ToArray();
             var requested = isSkillOwnedListen ? listenRules.Concat(clientRules).Distinct().ToArray() : ["launch"];
             parsed = NativeGrammar.Instance.Parse(transcript, requested, names);
+            // The mim_thanks global only closes a MIM's own listen; a plain "thank you" is chitchat (RN_ThanksJibo).
+            if (!isSkillOwnedListen && parsed?.Intent == "thanks")
+                parsed = NativeGrammar.Instance.Parse(transcript, ["chitchat/launch"], names) ?? parsed;
         }
         if (parsed is null) return emotion;
         if (isSkillOwnedListen)
