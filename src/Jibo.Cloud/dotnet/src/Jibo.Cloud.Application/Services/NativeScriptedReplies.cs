@@ -40,7 +40,7 @@ internal static class NativeScriptedReplies
         values["speaker.firstName"] = speaker ?? "";
         // A detected loop member (NativeLoopMemberDetector) is named as the loop knows them.
         values["referent"] = parsed.Entities.GetValueOrDefault("given-name")?.ToString()
-            ?? parsed.Entities.GetValueOrDefault("GivenName")?.ToString() ?? speaker ?? "";
+            ?? parsed.Entities.GetValueOrDefault("GivenName")?.ToString() ?? "";
         values["dt.day"] = time.DayOfWeek.ToString(); values["dt.date"] = time.ToString("MMMM d");
         values["dt.dayOfYear"] = time.DayOfYear.ToString();
         values["skill.dice.a"] = diceA.ToString(); values["skill.dice.b"] = diceB.ToString();

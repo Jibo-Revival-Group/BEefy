@@ -48,14 +48,23 @@ internal static class NativePromptContext
             values[prefix + ".birthdate"] = birthday.ToString("MMMM d, yyyy");
             values[prefix + ".birthday"] = birthday.ToString("MMMM d");
             values[prefix + ".isBirthday"] = (birthday.Month == now.Month && birthday.Day == now.Day).ToString().ToLowerInvariant();
-            values[prefix + ".age"] = years + " years old";
-            values[prefix + ".age.supplemented"] = values[prefix + ".age"];
+            // Pegasus NLAge/NLTimeData: "${speaker.age}" is the number of years, ".supplemented" adds the unit ("1 year",
+            // "26 years"); the prompts say "old" themselves ("${referent} is ${referent.age.supplemented} old.").
             foreach (var (unit, number) in new[] { ("years", (double)years), ("days", (double)days), ("minutes", Math.Max(0, (now - birthday).TotalMinutes)), ("seconds", Math.Max(0, (now - birthday).TotalSeconds)) })
             {
-                values[prefix + ".age." + unit] = Math.Floor(number).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                values[prefix + ".age." + unit + ".supplemented"] = values[prefix + ".age." + unit] + " " + unit + " old";
+                var count = Math.Floor(number);
+                values[prefix + ".age." + unit] = count.ToString(CultureInfo.InvariantCulture);
+                values[prefix + ".age." + unit + ".supplemented"] = values[prefix + ".age." + unit] + " " + (count == 1 ? unit[..^1] : unit);
             }
+            values[prefix + ".age"] = values[prefix + ".age.years"];
+            values[prefix + ".age.supplemented"] = values[prefix + ".age.years.supplemented"];
+            var sign = ZodiacSign(DateOnly.FromDateTime(birthday.UtcDateTime));
+            values[prefix + ".zodiac"] = sign;
+            values[prefix + ".zodiac.supplemented"] = (sign is "Aquarius" or "Aries" ? "an " : "a ") + sign; // pegasus NLZodiac
         }
+        // Pegasus hub (SkillRequestHelper.injectDialogContext): a loop member named in the sentence (loopMemberReferent,
+        // NativeLoopMemberDetector) becomes the dialog referent.
+        var referentId = values.GetValueOrDefault("loopMemberReferent") is { Length: > 0 } named ? named : values.GetValueOrDefault("dialog.referent");
         if (runtime.TryGetProperty("loop", out var loop) && loop.ValueKind == JsonValueKind.Object)
         {
             if (loop.TryGetProperty("jibo", out var jibo) && jibo.ValueKind == JsonValueKind.Object) Person(jibo, "jibo");
@@ -69,14 +78,19 @@ internal static class NativePromptContext
                     if (!user.TryGetProperty("id", out var id)) continue;
                     var personId = id.ToString();
                     if (values.GetValueOrDefault("perception.speaker") == personId) Person(user, "speaker");
-                    if (values.GetValueOrDefault("dialog.referent") == personId) Person(user, "referent");
+                    if (referentId == personId) Person(user, "referent");
                     if (values.GetValueOrDefault("loop.owner") == personId) Person(user, "loop.owner");
                 }
                 values["loop.count"] = names.Count.ToString();
-                values["loop.list"] = string.Join(", ", names);
+                values["loop.list"] = names.Count > 1 ? string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1] : string.Join("", names); // pegasus makePronounceable
             }
         }
         if (values.TryGetValue("character.emotion.name", out var emotion)) values["jibo.emotion"] = emotion;
+        foreach (var part in new[] { "valence", "confidence" }) // pegasus EmotionData
+            if (values.TryGetValue("character.emotion." + part, out var number)) values["jibo.emotion." + part] = number;
+        // RI_JBO_Is_SS_Zodiac says "First powered up on ${jiboNLBirthdate}", a name PromptData never defined (pegasus
+        // played the line empty); it means Jibo's birthdate.
+        if (values.TryGetValue("jibo.birthday", out var jiboBirthday)) values["jiboNLBirthdate"] = jiboBirthday;
     }
 
     internal static bool Matches(string? condition, Dictionary<string, string> values, LegacyMimConditionEvaluator.Context context)
@@ -99,6 +113,9 @@ internal static class NativePromptContext
             var equal = actual is not null && actual == expected;
             return (op.Contains('!') ? !equal : equal) ? "true" : "false";
         });
+        // jibo-data-utils Location.isInRegion("US"): the robot's country (RA_JBO_ShowFlagUnknown).
+        reduced = Regex.Replace(reduced, @"location\.home\.isInRegion\(\s*['""](?<region>[^'""]+)['""]\s*\)", match =>
+            string.Equals(values.GetValueOrDefault("location.countryCode"), match.Groups["region"].Value, StringComparison.OrdinalIgnoreCase) ? "true" : "false");
         // "!!jibo", "!jibo.isBirthday", "!!loop.list": JavaScript truthiness. A property of a missing object throws in
         // pegasus, which makes the prompt invalid.
         reduced = Regex.Replace(reduced, @"(?<neg>!!|!)\s*(?<key>[A-Za-z_][\w.]*)(?![\w.(])", match =>
@@ -114,6 +131,22 @@ internal static class NativePromptContext
             Kept(match.Groups["key"].Value) || match.Value is "true" or "false" ? match.Value : Truthy(values, match.Value) ? "true" : "false");
         return LegacyMimConditionEvaluator.Matches(reduced, context);
     }
+
+    internal static string ZodiacSign(DateOnly birthday) => (birthday.Month, birthday.Day) switch
+    {
+        (3, >= 21) or (4, <= 19) => "Aries",
+        (4, >= 20) or (5, <= 20) => "Taurus",
+        (5, >= 21) or (6, <= 20) => "Gemini",
+        (6, >= 21) or (7, <= 22) => "Cancer",
+        (7, >= 23) or (8, <= 22) => "Leo",
+        (8, >= 23) or (9, <= 22) => "Virgo",
+        (9, >= 23) or (10, <= 22) => "Libra",
+        (10, >= 23) or (11, <= 21) => "Scorpio",
+        (11, >= 22) or (12, <= 21) => "Sagittarius",
+        (12, >= 22) or (1, <= 19) => "Capricorn",
+        (1, >= 20) or (2, <= 18) => "Aquarius",
+        _ => "Pisces"
+    };
 
     // Left to LegacyMimConditionEvaluator, which reads them from its own context.
     private static bool Kept(string key) => key is "holiday" or "holidayClaim" or "pod" or "podClaim" or "jibo.emotion" or "loopMember";

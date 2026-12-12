@@ -19,7 +19,10 @@ public sealed class NativePromptContextTests
         Assert.Equal("Amber", values["loop.owner"]);
         Assert.Equal("Amber", values["referent"]);
         Assert.Equal("1", values["loop.count"]);
-        Assert.Equal("26 years old", values["speaker.age"]);
+        // pegasus NLAge: ${speaker.age} is the number, .supplemented adds the unit; the prompts say "old" themselves.
+        Assert.Equal("26", values["speaker.age"]);
+        Assert.Equal("26 years", values["speaker.age.supplemented"]);
+        Assert.Equal("a Capricorn", values["speaker.zodiac.supplemented"]);
         Assert.Equal("Boston", values["location.city"]);
         var context = new LegacyMimConditionEvaluator.Context(null, null, new DateOnly(2026, 1, 1));
         Assert.True(NativePromptContext.Matches("!!loop.owner && !!speaker && (loop.owner.id === speaker.id)", values, context));
@@ -46,5 +49,28 @@ public sealed class NativePromptContextTests
         // A property of a missing speaker throws in JavaScript, so the prompt is not valid.
         Assert.False(NativePromptContext.Matches("!speaker.isBirthday", values, context));
         Assert.True(NativePromptContext.Matches("!speaker", values, context));
+        Assert.Equal("Amber and Ben", values["loop.list"]);
+    }
+
+    [Fact]
+    public void LoopMemberNamedInTheSentenceIsTheReferent()
+    {
+        // pegasus hub SkillRequestHelper.injectDialogContext: nlu loopMemberReferent -> runtime.dialog.referent.
+        var turn = new TurnContext { Attributes = new Dictionary<string, object?> { ["context"] = """
+            {"runtime":{"location":{"iso":"2017-12-11T16:05:52.585-05:00","countryCode":"US"},"perception":{"speaker":"jane"},"dialog":{"referent":null},
+            "character":{"emotion":{"name":"NEUTRAL","valence":0.45}},
+            "loop":{"jibo":{"id":"j","birthdate":1495216025271},"users":[{"id":"jane","firstName":"Jane","phoneticName":"Jane","birthdate":444528000000},
+            {"id":"elroy","firstName":"Elroy","phoneticName":"Elroy","birthdate":1065139200000}]}}}
+            """ } };
+        var values = new Dictionary<string, string> { ["loopMemberReferent"] = "elroy" };
+        NativePromptContext.Populate(turn, values);
+        Assert.Equal("Elroy", values["referent"]);
+        Assert.Equal("14 years", values["referent.age.supplemented"]);
+        Assert.Equal("Jane", values["speaker"]);
+        Assert.Equal("a Taurus", values["jibo.zodiac.supplemented"]);
+        var context = new LegacyMimConditionEvaluator.Context(null, null, new DateOnly(2017, 12, 11), Emotion: "NEUTRAL");
+        Assert.True(NativePromptContext.Matches("jibo.emotion.valence>0", values, context));
+        Assert.True(NativePromptContext.Matches("location.home.isInRegion('US')", values, context));
+        Assert.False(NativePromptContext.Matches("location.home.isInRegion('CA')", values, context));
     }
 }

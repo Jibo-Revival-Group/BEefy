@@ -875,24 +875,7 @@ public sealed partial class JiboInteractionService
         };
     }
 
-    private static string DescribeZodiacSign(DateOnly birthday)
-    {
-        return (birthday.Month, birthday.Day) switch
-        {
-            (3, >= 21) or (4, <= 19) => "I'm Aries",
-            (4, >= 20) or (5, <= 20) => "I'm Taurus",
-            (5, >= 21) or (6, <= 20) => "I'm Gemini",
-            (6, >= 21) or (7, <= 22) => "I'm Cancer",
-            (7, >= 23) or (8, <= 22) => "I'm Leo",
-            (8, >= 23) or (9, <= 22) => "I'm Virgo",
-            (9, >= 23) or (10, <= 22) => "I'm Libra",
-            (10, >= 23) or (11, <= 21) => "I'm Scorpio",
-            (11, >= 22) or (12, <= 21) => "I'm Sagittarius",
-            (12, >= 22) or (1, <= 19) => "I'm Capricorn",
-            (1, >= 20) or (2, <= 18) => "I'm Aquarius",
-            _ => "I'm Pisces"
-        };
-    }
+    private static string DescribeZodiacSign(DateOnly birthday) => "I'm " + NativePromptContext.ZodiacSign(birthday);
 
     private string BuildGenericReply(JiboExperienceCatalog catalog, string transcript, string lowered)
     {
