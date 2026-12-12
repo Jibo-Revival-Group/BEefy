@@ -84,6 +84,32 @@ public sealed class OriginalLineReachTests
         Assert.Contains("Amber", decision.ReplyText);
     }
 
+    [Theory]
+    // The robot's runtime context, shaped like the original test fixture (pegasus test-utils mockRuntimeData).
+    [InlineData("how old is elroy", "USR_HowOldAmI", "Elroy is 14 years old.")]
+    [InlineData("try to guess elroy's age in seconds", "USR_HowOldAmISeconds", null)]
+    [InlineData("how old am i", "USR_HowOldAmI", "Jane you're 33 years old.")]
+    [InlineData("where are we", "USR_WhatIsCurrentLocation", "boston")]
+    [InlineData("are you a gemini", "RI_JBO_Is_SS_Zodiac", "I'm a Taurus. First powered up on May 19.")]
+    [InlineData("be giddy", "OI_JBO_ShouldBeHappy", "feeling quite great")]
+    public async Task RobotContextFillsTheOriginalLine(string transcript, string mim, string? reply)
+    {
+        var decision = await Service().BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = transcript, NormalizedTranscript = transcript,
+            Attributes = new Dictionary<string, object?> { ["context"] = """
+                {"runtime":{"location":{"city":"boston","countryCode":"US","iso":"2017-12-11T16:05:52.585-05:00"},
+                "perception":{"speaker":"jane"},"dialog":{"referent":null},"character":{"emotion":{"name":"NEUTRAL","valence":0.45}},
+                "loop":{"jibo":{"id":"j","birthdate":1495216025271},"owner":"jane","users":[
+                {"id":"jane","firstName":"Jane","lastName":"Jetson","phoneticName":"Jane","birthdate":444528000000},
+                {"id":"elroy","firstName":"Elroy","lastName":"Jetson","phoneticName":"Elroy","birthdate":1065139200000}]}}}
+                """ }
+        });
+
+        Assert.Equal(mim, decision.SkillPayload is { } payload && payload.TryGetValue("mim_id", out var id) ? id as string : null);
+        if (reply is not null) Assert.Contains(reply, decision.ReplyText);
+    }
+
     private static JiboInteractionService Service() => new(
         new JiboExperienceContentCache(new InMemoryJiboExperienceContentRepository()),
         new FirstItemRandomizer(), new InMemoryPersonalMemoryStore());

@@ -31,7 +31,7 @@ public sealed partial class JiboInteractionService
         "joke", "radio_genre", "music_play", "time", "calendar", "weather", "introductions", "hello", "snapshot",
         "robot_identity", "define_word", "robot_can_see", "robot_can_talk", "robot_can_hear", "robot_has_friends",
         "robot_is_friends_with_user", "robot_desire", "radio", "personal_report", "how_are_you",
-        "birthday_celebration", "spell_word", "goodbye"
+        "birthday_celebration", "spell_word", "goodbye", "current_location"
     };
 
     private static bool OriginalLineBeatsQuickMatch(string semanticIntent, string lowered, JiboExperienceCatalog catalog)
@@ -237,6 +237,10 @@ public sealed partial class JiboInteractionService
         // has its own scripted line for the whole sentence ("are you lonely", "knock knock", "do you like sports",
         // "meet my cat"), that original line answers instead.
         if (!isYesNoTurn && !isSkillOwnedListen && !isTimerValueTurn && !isAlarmValueTurn &&
+            // The original location lines need the robot's city (`!!location.city`); without it 5x1 still names a place.
+            (semanticIntent != "current_location" || TryGetContextRuntime(turn, out var runtime)
+                && runtime.TryGetProperty("location", out var location) && location.ValueKind == System.Text.Json.JsonValueKind.Object
+                && TryReadStringProperty(location, "city") is not null) &&
             OriginalLineBeatsQuickMatch(semanticIntent, lowered, catalog))
             semanticIntent = "chat";
 
