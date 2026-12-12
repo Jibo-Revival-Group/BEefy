@@ -42,10 +42,10 @@ internal static class SemiSpecificCategories
             && e.Words.Select((w, j) => string.Equals(w, words[j], StringComparison.OrdinalIgnoreCase)).All(v => v)) is { } e
             ? (e.Category, e.Value) : null;
 
-    /// <summary>The first listed thing the words mention, as (category, value), or null.</summary>
-    internal static (string Category, string Value)? Find(IReadOnlyList<string> words)
+    /// <summary>The first listed thing the words mention (only in <paramref name="category"/> when given), as (category, value), or null.</summary>
+    internal static (string Category, string Value)? Find(IReadOnlyList<string> words, string? category = null)
     {
-        foreach (var entry in Data.Value.Entries)
+        foreach (var entry in Data.Value.Entries.Where(e => category is null || e.Category == category))
             for (var i = 0; i + entry.Words.Length <= words.Count; i++)
                 if (entry.Words.Select((w, j) => string.Equals(w, words[i + j], StringComparison.OrdinalIgnoreCase)).All(v => v))
                     return (entry.Category, entry.Value);

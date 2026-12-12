@@ -125,6 +125,13 @@ public sealed class NativeGrammar
             if (Equals(descriptor, "Depressed")) { entities.Remove("GeneralDescriptor"); entities["Emotion"] = "Sad"; }
             if (Equals(descriptor, "GoodOrEvil")) { entities.Remove("GeneralDescriptor"); entities["JiboDescriptor"] = "GoodOrEvil"; }
         }
+        // "are you a virgo": the grammar's list rules only tag a placeholder (Zodiac='SomeZodiac', priority LOW), so the
+        // original parser took the fallback NLU's entity, named from these same lists (Zodiac=Virgo) - pegasus
+        // ParseRequestHandler.selectValidResult prefers the fallback over a LOW robust-parser result.
+        foreach (var key in entities.Keys.ToArray())
+            if (entities[key] is string placeholder && placeholder.StartsWith("Some", StringComparison.Ordinal)
+                && SemiSpecificCategories.Find(words, key) is { } named)
+                entities[key] = named.Value;
         // "do you like aphids": the original parser named the thing from its semi-specific lists (Bug=Aphid).
         if (SemiSpecificIntents.Contains(resultIntent) && entities.Keys.All(k => k is "skill" or "domain")
             && SemiSpecificCategories.Find(words) is { } thing)
