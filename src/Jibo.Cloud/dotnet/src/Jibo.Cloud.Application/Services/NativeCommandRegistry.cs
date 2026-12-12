@@ -50,7 +50,10 @@ public sealed class NativeCommandRegistry
         .Where(c => c.Intent == intent && Matches(c.Constraints, result.Entities)
             && (result.Skill is not ("example-skill" or "template-skill") || c.Skill == result.Skill))
         .Where(c => c.Skill is not ("example-skill" or "template-skill") || result.Skill == c.Skill || result.Intent == "template_skill")
-        .OrderByDescending(c => c.Constraints.ValueKind == JsonValueKind.Array ? c.Constraints.GetArrayLength() : 0)
+        // Pegasus hub IRDecisionMaker: a decision weighs 1 per exact/NOT entity and 0.5 per "*" one, highest wins ("try to
+        // guess george's age in seconds": Old + Unit=Second + loopMember* beats Old + three name wildcards).
+        .OrderByDescending(c => c.Constraints.ValueKind == JsonValueKind.Array
+            ? c.Constraints.EnumerateArray().Sum(e => e.GetProperty("value").ToString() == "*" ? 0.5 : 1) : 0)
         // "do you like trains": the exact GeneralLikes=Train answer beats the GeneralLikes=* one listed before it.
         .ThenByDescending(c => c.Constraints.ValueKind == JsonValueKind.Array
             ? c.Constraints.EnumerateArray().Count(e => e.GetProperty("value").ToString() != "*") : 0)
