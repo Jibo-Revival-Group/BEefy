@@ -140,6 +140,7 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient<IImageSearchProvider, BingImageSearchProvider>();
         services.AddHttpClient<IWordDefinitionProvider, FreeDictionaryApiDefinitionProvider>();
         services.AddHttpClient<IWikipediaSummaryProvider, WikipediaSummaryProvider>();
+        services.AddHttpClient<IWikidataFactProvider, WikidataFactProvider>();
         services.AddHttpClient<WolframAlphaSearchProvider>();
         services.AddHttpClient<OllamaSearchProvider>();
         services.AddHttpClient<ChatGptSearchProvider>();

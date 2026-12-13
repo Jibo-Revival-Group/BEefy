@@ -33,7 +33,8 @@ public sealed partial class JiboInteractionService(
     IConversationHistory? conversationHistory = null,
     ISportsScoreProvider? sportsScoreProvider = null,
     IUserIntegrationStore? userIntegrationStore = null,
-    IImageSearchProvider? imageSearchProvider = null)
+    IImageSearchProvider? imageSearchProvider = null,
+    IWikidataFactProvider? wikidataFactProvider = null)
 {
     private readonly AsrCorrectionOptions _asrCorrectionOptions = asrCorrectionOptions ?? new();
     private readonly ITransportMetrics _asrCorrectionMetrics = transportMetrics ?? NullTransportMetrics.Instance;

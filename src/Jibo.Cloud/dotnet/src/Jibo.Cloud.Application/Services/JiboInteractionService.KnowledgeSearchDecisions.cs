@@ -74,6 +74,12 @@ public sealed partial class JiboInteractionService
         if (IsKnowledgeSearchFound(searchDecision))
             return searchDecision!;
 
+        // Simple facts Wolfram misses ("who wrote ...", "how tall is ..."); spoken as Wikipedia, Wikidata's home.
+        if (!skipKnowledgeSearch && wikidataFactProvider is not null &&
+            await wikidataFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } fact)
+            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
+                KnowledgeSearchSpokenReplyFormatter.FormatReply(fact, SearchBackendKind.Wikipedia));
+
         if (isWhoWhatLookup)
         {
             var wikipediaRecheck = await TryLookupWikipediaAsync(
