@@ -1535,24 +1535,39 @@ public sealed partial class JiboCloudProtocolService(
     {
         var body = envelope.TryParseBody();
 
+        // Loop ids are no boundary (bootstrap robots all share openjibo-default-loop), so a robot only sees
+        // what it uploaded itself, and never an empty upload (the Gallery spins on those forever).
+        bool Visible(MediaRecord item) => identity.IsResolved &&
+            string.Equals(TryReadMetaString(item.Meta, "deviceId"), identity.DeviceId, StringComparison.OrdinalIgnoreCase) &&
+            TryReadMetaString(item.Meta, "contentLength") != "0";
+
         if (operation.Equals("List", StringComparison.OrdinalIgnoreCase))
             return ProtocolDispatchResult.Ok(stateStore.ListMedia(
                 ReadStringArray(body, "loopIds"),
                 ReadLong(body, "after"),
-                ReadLong(body, "before")).Select(item => MapMedia(item, envelope)).ToArray());
+                ReadLong(body, "before")).Where(Visible).Select(item => MapMedia(item, envelope)).ToArray());
 
         if (operation.Equals("Get", StringComparison.OrdinalIgnoreCase))
             return ProtocolDispatchResult.Ok(stateStore.GetMedia(ReadStringArray(body, "paths"))
+                .Where(Visible)
                 .Select(item => MapMedia(item, envelope))
                 .ToArray());
 
         if (operation.Equals("Remove", StringComparison.OrdinalIgnoreCase))
-            return ProtocolDispatchResult.Ok(stateStore.RemoveMedia(ReadStringArray(body, "paths"))
+            return ProtocolDispatchResult.Ok(stateStore.RemoveMedia(stateStore.GetMedia(ReadStringArray(body, "paths"))
+                    .Where(Visible).Select(item => item.Path).ToArray())
                 .Select(item => MapMedia(item, envelope))
                 .ToArray());
 
         if (!operation.Equals("Create", StringComparison.OrdinalIgnoreCase))
             return ProtocolDispatchResult.Ok(Array.Empty<object>());
+
+        var bodyBytes = ReadBodyBytes(envelope);
+        // An error keeps the photo queued on the robot; success would let it drop its only copy.
+        if (bodyBytes.Length == 0)
+            return ProtocolDispatchResult.Raw(400,
+                "{\"__type\":\"ValidationException\",\"message\":\"media body required\"}",
+                "application/x-amz-json-1.1");
 
         var loopId = ReadHeader(envelope, "x-loop-id") ?? ReadString(body, "loopId") ?? stateStore.GetLoops()[0].LoopId;
         var path = ReadHeader(envelope, "x-path") ??
@@ -1572,7 +1587,6 @@ public sealed partial class JiboCloudProtocolService(
         meta["awsSignsTransactionHeader"] = identity.Aws.SignsTransactionHeader;
         var contentType = ReadHeader(envelope, "Content-Type") ?? "application/octet-stream";
         meta["contentType"] = contentType;
-        var bodyBytes = ReadBodyBytes(envelope);
         meta["contentLength"] = bodyBytes.Length;
         meta["contentSha256"] = Convert.ToHexString(SHA256.HashData(bodyBytes)).ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(envelope.BodyText)) meta["bodyText"] = envelope.BodyText;

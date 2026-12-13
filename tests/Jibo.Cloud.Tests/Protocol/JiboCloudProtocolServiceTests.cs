@@ -3097,6 +3097,7 @@ public sealed class JiboCloudProtocolServiceTests
             Method = "POST",
             ServicePrefix = "Media_20160725",
             Operation = "Create",
+            DeviceId = "robot-a",
             BodyText = """{"path":"/media/test-item","type":"image","reference":"demo"}"""
         });
 
@@ -3109,11 +3110,49 @@ public sealed class JiboCloudProtocolServiceTests
             Method = "POST",
             ServicePrefix = "Media_20160725",
             Operation = "Get",
+            DeviceId = "robot-a",
             BodyText = """{"paths":["/media/test-item"]}"""
         });
 
         using var fetchedPayload = JsonDocument.Parse(fetched.BodyText);
         Assert.Single(fetchedPayload.RootElement.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Media_IsVisibleOnlyToTheUploadingRobot_AndEmptyUploadsAreRejected()
+    {
+        ProtocolEnvelope Media(string operation, string? deviceId, string body, string? path = null) => new()
+        {
+            HostName = "api.jibo.com",
+            Method = "POST",
+            ServicePrefix = "Media_20160725",
+            Operation = operation,
+            DeviceId = deviceId,
+            Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["x-loop-id"] = "openjibo-default-loop",
+                ["x-path"] = path ?? string.Empty
+            },
+            BodyText = body
+        };
+        async Task<int> Count(ProtocolEnvelope envelope)
+        {
+            using var payload = JsonDocument.Parse((await _service.DispatchAsync(envelope)).BodyText);
+            return payload.RootElement.GetArrayLength();
+        }
+
+        await _service.DispatchAsync(Media("Create", "robot-a", "jpeg-bytes", "photo-a"));
+        var empty = await _service.DispatchAsync(Media("Create", "robot-a", string.Empty, "photo-empty"));
+        Assert.Equal(400, empty.StatusCode);
+
+        const string list = """{"loopIds":["openjibo-default-loop"]}""";
+        const string paths = """{"paths":["photo-a","photo-empty"]}""";
+        Assert.Equal(1, await Count(Media("List", "robot-a", list)));
+        Assert.Equal(0, await Count(Media("List", "robot-b", list)));
+        Assert.Equal(0, await Count(Media("List", null, list)));
+        Assert.Equal(0, await Count(Media("Get", "robot-b", paths)));
+        Assert.Equal(0, await Count(Media("Remove", "robot-b", paths)));
+        Assert.Equal(1, await Count(Media("Get", "robot-a", paths)));
     }
 
     [Fact]
@@ -3129,6 +3168,7 @@ public sealed class JiboCloudProtocolServiceTests
                 Method = "POST",
                 ServicePrefix = "Media_20160725",
                 Operation = "Create",
+                DeviceId = "robot-a",
                 Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["Content-Type"] = "image/jpeg"
@@ -3143,6 +3183,7 @@ public sealed class JiboCloudProtocolServiceTests
                 Method = "POST",
                 ServicePrefix = "Media_20160725",
                 Operation = "List",
+                DeviceId = "robot-a",
                 BodyText = "{}"
             });
 
