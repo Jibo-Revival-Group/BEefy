@@ -1395,6 +1395,10 @@ public sealed class WebSocketTurnFinalizationService(
                 turnState.IgnoreLateListenSetupUntilUtc = DateTimeOffset.UtcNow.Add(WebSocketTurnState.LateListenSetupIgnoreWindow);
                 ResetBufferedAudio(session);
                 ClearListenTracking(turnState);
+                // Same line as other answered turns: without it, log mining read every Agent Mode turn as words dropped.
+                logger.LogInformation(
+                    "Finalize turn plan session={SessionId} transId={TransId} messageType={MessageType} intent={Intent} actionCount={ActionCount} keepMicOpen={KeepMicOpen} followUpOpen={FollowUpOpen} transcript={Transcript}",
+                    session.SessionId, turnState.TransId, messageType, "skill_listen", 0, false, false, session.LastTranscript);
                 return agentReplies;
             }
             var closeTrigger = ResolveAutoFinalizeCloseTrigger(turnState);
