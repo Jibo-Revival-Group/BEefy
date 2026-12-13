@@ -3089,112 +3089,49 @@ public sealed class JiboCloudProtocolServiceTests
     }
 
     [Fact]
-    public async Task MediaCreateAndGet_ReturnsCreatedItem()
+    public async Task Media_StoresNothing_AndAnswersEmpty()
     {
-        var created = await _service.DispatchAsync(new ProtocolEnvelope
-        {
-            HostName = "api.jibo.com",
-            Method = "POST",
-            ServicePrefix = "Media_20160725",
-            Operation = "Create",
-            DeviceId = "robot-a",
-            BodyText = """{"path":"/media/test-item","type":"image","reference":"demo"}"""
-        });
-
-        using var createdPayload = JsonDocument.Parse(created.BodyText);
-        Assert.Equal("/media/test-item", createdPayload.RootElement.GetProperty("path").GetString());
-
-        var fetched = await _service.DispatchAsync(new ProtocolEnvelope
-        {
-            HostName = "api.jibo.com",
-            Method = "POST",
-            ServicePrefix = "Media_20160725",
-            Operation = "Get",
-            DeviceId = "robot-a",
-            BodyText = """{"paths":["/media/test-item"]}"""
-        });
-
-        using var fetchedPayload = JsonDocument.Parse(fetched.BodyText);
-        Assert.Single(fetchedPayload.RootElement.EnumerateArray());
-    }
-
-    [Fact]
-    public async Task Media_IsVisibleOnlyToTheUploadingRobot_AndEmptyUploadsAreRejected()
-    {
-        ProtocolEnvelope Media(string operation, string? deviceId, string body, string? path = null) => new()
+        // Photos stay on the robot: Create answers without storing, List/Get/Remove are empty, no media is served.
+        var directoryPath = Path.Combine(Path.GetTempPath(), "OpenJibo.Media.Tests", Guid.NewGuid().ToString("N"));
+        var stateStore = new InMemoryCloudStateStore();
+        var service = new JiboCloudProtocolService(stateStore, new FileMediaContentStore(directoryPath));
+        ProtocolEnvelope Media(string operation, string body, string path = "photo-a") => new()
         {
             HostName = "api.jibo.com",
             Method = "POST",
             ServicePrefix = "Media_20160725",
             Operation = operation,
-            DeviceId = deviceId,
+            DeviceId = "robot-a",
             Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
+                ["Content-Type"] = "image/jpeg",
                 ["x-loop-id"] = "openjibo-default-loop",
-                ["x-path"] = path ?? string.Empty
+                ["x-path"] = path,
+                ["x-type"] = "image"
             },
             BodyText = body
         };
-        async Task<int> Count(ProtocolEnvelope envelope)
+
+        var created = await service.DispatchAsync(Media("Create", "jpeg-bytes"));
+        Assert.Equal(200, created.StatusCode);
+        using (var payload = JsonDocument.Parse(created.BodyText))
+            Assert.Equal("photo-a", payload.RootElement.GetProperty("path").GetString());
+        Assert.Equal(400, (await service.DispatchAsync(Media("Create", string.Empty, "photo-empty"))).StatusCode);
+
+        Assert.Empty(stateStore.ListMedia());
+        Assert.False(Directory.Exists(directoryPath) && Directory.EnumerateFileSystemEntries(directoryPath).Any());
+        foreach (var operation in new[] { "List", "Get", "Remove" })
         {
-            using var payload = JsonDocument.Parse((await _service.DispatchAsync(envelope)).BodyText);
-            return payload.RootElement.GetArrayLength();
+            var result = await service.DispatchAsync(Media(operation,
+                """{"loopIds":["openjibo-default-loop"],"paths":["photo-a"]}"""));
+            Assert.Equal("[]", result.BodyText.Trim());
         }
 
-        await _service.DispatchAsync(Media("Create", "robot-a", "jpeg-bytes", "photo-a"));
-        var empty = await _service.DispatchAsync(Media("Create", "robot-a", string.Empty, "photo-empty"));
-        Assert.Equal(400, empty.StatusCode);
-
-        const string list = """{"loopIds":["openjibo-default-loop"]}""";
-        const string paths = """{"paths":["photo-a","photo-empty"]}""";
-        Assert.Equal(1, await Count(Media("List", "robot-a", list)));
-        Assert.Equal(0, await Count(Media("List", "robot-b", list)));
-        Assert.Equal(0, await Count(Media("List", null, list)));
-        Assert.Equal(0, await Count(Media("Get", "robot-b", paths)));
-        Assert.Equal(0, await Count(Media("Remove", "robot-b", paths)));
-        Assert.Equal(1, await Count(Media("Get", "robot-a", paths)));
-    }
-
-    [Fact]
-    public async Task MediaCreate_PersistsAcrossStoreRecreation_WhenPersistencePathIsConfigured()
-    {
-        var persistencePath = Path.Combine(Path.GetTempPath(), $"openjibo-state-{Guid.NewGuid():N}.json");
-        try
-        {
-            var firstService = new JiboCloudProtocolService(new InMemoryCloudStateStore(persistencePath));
-            await firstService.DispatchAsync(new ProtocolEnvelope
-            {
-                HostName = "api.jibo.com",
-                Method = "POST",
-                ServicePrefix = "Media_20160725",
-                Operation = "Create",
-                DeviceId = "robot-a",
-                Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["Content-Type"] = "image/jpeg"
-                },
-                BodyText = """{"path":"persisted-photo","type":"image","reference":"photo"}"""
-            });
-
-            var secondService = new JiboCloudProtocolService(new InMemoryCloudStateStore(persistencePath));
-            var listed = await secondService.DispatchAsync(new ProtocolEnvelope
-            {
-                HostName = "api.jibo.com",
-                Method = "POST",
-                ServicePrefix = "Media_20160725",
-                Operation = "List",
-                DeviceId = "robot-a",
-                BodyText = "{}"
-            });
-
-            using var listedPayload = JsonDocument.Parse(listed.BodyText);
-            Assert.Single(listedPayload.RootElement.EnumerateArray());
-            Assert.Equal("persisted-photo", listedPayload.RootElement[0].GetProperty("path").GetString());
-        }
-        finally
-        {
-            if (File.Exists(persistencePath)) File.Delete(persistencePath);
-        }
+        stateStore.CreateMedia("openjibo-default-loop", "old-photo", "image", string.Empty, false, null);
+        Assert.Equal("[]", (await service.DispatchAsync(Media("List", "{}"))).BodyText.Trim());
+        var served = await service.DispatchAsync(new ProtocolEnvelope
+            { HostName = "api.jibo.com", Method = "GET", Path = "/media/old-photo" });
+        Assert.Equal(404, served.StatusCode);
     }
 
     [Fact]
@@ -3323,81 +3260,6 @@ public sealed class JiboCloudProtocolServiceTests
         {
             if (File.Exists(persistencePath)) File.Delete(persistencePath);
         }
-    }
-
-    [Fact]
-    public async Task MediaCreate_StoresBodyAndServesMediaUrl()
-    {
-        var result = await _service.DispatchAsync(new ProtocolEnvelope
-        {
-            HostName = "api.jibo.com",
-            Method = "POST",
-            ServicePrefix = "Media_20160725",
-            Operation = "Create",
-            Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Content-Type"] = "image/jpeg",
-                ["x-path"] = "photo-blob-1",
-                ["x-type"] = "image"
-            },
-            BodyText = "binary-photo-placeholder"
-        });
-
-        using var createdPayload = JsonDocument.Parse(result.BodyText);
-        Assert.Equal("https://api.jibo.com/media/photo-blob-1",
-            createdPayload.RootElement.GetProperty("url").GetString());
-
-        var mediaGet = await _service.DispatchAsync(new ProtocolEnvelope
-        {
-            HostName = "api.jibo.com",
-            Method = "GET",
-            Path = "/media/photo-blob-1"
-        });
-
-        Assert.Equal(200, mediaGet.StatusCode);
-        Assert.Equal("image/jpeg", mediaGet.ContentType);
-        Assert.Equal("binary-photo-placeholder", mediaGet.BodyText);
-    }
-
-    [Fact]
-    public async Task MediaCreate_PersistsBinaryContentThroughFileMediaStore()
-    {
-        var directoryPath = Path.Combine(Path.GetTempPath(), "OpenJibo.Media.Tests", Guid.NewGuid().ToString("N"));
-        var service = new JiboCloudProtocolService(new InMemoryCloudStateStore(),
-            new FileMediaContentStore(directoryPath));
-
-        var result = await service.DispatchAsync(new ProtocolEnvelope
-        {
-            HostName = "api.jibo.com",
-            Method = "POST",
-            ServicePrefix = "Media_20160725",
-            Operation = "Create",
-            Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Content-Type"] = "image/jpeg",
-                ["x-path"] = "photo-blob-2",
-                ["x-type"] = "image"
-            },
-            BodyText = "binary-photo-placeholder"
-        });
-
-        using var createdPayload = JsonDocument.Parse(result.BodyText);
-        Assert.Equal("https://api.jibo.com/media/photo-blob-2",
-            createdPayload.RootElement.GetProperty("url").GetString());
-
-        var storedFile = Path.Combine(directoryPath, "photo-blob-2.bin");
-        Assert.True(File.Exists(storedFile));
-
-        var mediaGet = await service.DispatchAsync(new ProtocolEnvelope
-        {
-            HostName = "api.jibo.com",
-            Method = "GET",
-            Path = "/media/photo-blob-2"
-        });
-
-        Assert.Equal(200, mediaGet.StatusCode);
-        Assert.Equal("image/jpeg", mediaGet.ContentType);
-        Assert.Equal("binary-photo-placeholder", mediaGet.BodyText);
     }
 
     [Fact]
@@ -3608,25 +3470,11 @@ public sealed class JiboCloudProtocolServiceTests
             Headers = headers,
             BodyText = "[{\"event\":\"boot\"}]"
         });
-        await service.DispatchAsync(new ProtocolEnvelope
-        {
-            Method = "POST",
-            ServicePrefix = "Media_20160725",
-            Operation = "Create",
-            Headers = new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase)
-            {
-                ["x-path"] = "identity-media"
-            },
-            BodyText = "media-body"
-        });
 
         var logManifest = Directory.EnumerateFiles(Path.Combine(directoryPath, "logs", "events-request"), "*.json").Single();
         using var logDocument = JsonDocument.Parse(await File.ReadAllTextAsync(logManifest));
-        using var mediaDocument = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directoryPath, "identity-media.json")));
         Assert.Equal("robot-auth-1", logDocument.RootElement.GetProperty("meta").GetProperty("deviceId").GetString());
         Assert.Equal("bearer-token", logDocument.RootElement.GetProperty("meta").GetProperty("identitySource").GetString());
-        Assert.Equal("robot-auth-1", mediaDocument.RootElement.GetProperty("meta").GetProperty("deviceId").GetString());
-        Assert.Equal("bearer-token", mediaDocument.RootElement.GetProperty("meta").GetProperty("identitySource").GetString());
     }
 
     [Fact]
@@ -3782,46 +3630,6 @@ public sealed class JiboCloudProtocolServiceTests
 
         Assert.Equal("The active robot record must be the canonical target, not the merge source.", exception.Message);
         Assert.Equal(active.DeviceId, store.GetRobot().DeviceId);
-    }
-
-    [Fact]
-    public async Task MediaCreate_WritesBinaryManifestMetadataForSync()
-    {
-        var directoryPath = Path.Combine(Path.GetTempPath(), "OpenJibo.Media.Tests", Guid.NewGuid().ToString("N"));
-        var service = new JiboCloudProtocolService(new InMemoryCloudStateStore(),
-            new FileMediaContentStore(directoryPath));
-        const string bodyText = "binary-photo-placeholder";
-
-        var result = await service.DispatchAsync(new ProtocolEnvelope
-        {
-            HostName = "api.jibo.com",
-            Method = "POST",
-            ServicePrefix = "Media_20160725",
-            Operation = "Create",
-            Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Content-Type"] = "image/jpeg",
-                ["x-path"] = "photo-blob-manifest",
-                ["x-type"] = "image"
-            },
-            BodyText = bodyText
-        });
-
-        using var createdPayload = JsonDocument.Parse(result.BodyText);
-        var meta = createdPayload.RootElement.GetProperty("meta");
-        Assert.Equal(bodyText.Length, meta.GetProperty("contentLength").GetInt32());
-        Assert.Equal(
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bodyText))).ToLowerInvariant(),
-            meta.GetProperty("contentSha256").GetString());
-
-        var metaPath = Path.Combine(directoryPath, "photo-blob-manifest.json");
-        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(metaPath));
-        var manifestMeta = manifest.RootElement.GetProperty("meta");
-        Assert.Equal(bodyText.Length, manifestMeta.GetProperty("contentLength").GetInt32());
-        Assert.Equal(
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bodyText))).ToLowerInvariant(),
-            manifestMeta.GetProperty("contentSha256").GetString());
-        Assert.True(manifestMeta.TryGetProperty("storedUtc", out _));
     }
 
     [Fact]

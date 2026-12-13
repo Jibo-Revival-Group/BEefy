@@ -129,7 +129,7 @@ public sealed partial class JiboCloudProtocolService(
 
         if (envelope.Method.Equals("GET", StringComparison.OrdinalIgnoreCase) &&
             envelope.Path.StartsWith("/media/", StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(HandleMediaContent(envelope));
+            return Task.FromResult(ProtocolDispatchResult.Raw(404, string.Empty)); // no media is stored
 
         if (TryHandleLocalSchedulerRequest(envelope, out var schedulerResult))
             return Task.FromResult(schedulerResult);
@@ -185,7 +185,7 @@ public sealed partial class JiboCloudProtocolService(
         }
 
         if (servicePrefix.Equals("Media_20160725", StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(HandleMedia(operation, envelope, ResolveRobotIdentity(envelope, $"media.{operation}")));
+            return Task.FromResult(HandleMedia(operation, envelope));
 
         if (servicePrefix.StartsWith("Key_", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(HandleKey(operation, envelope));
@@ -1531,72 +1531,28 @@ public sealed partial class JiboCloudProtocolService(
             : candidate;
     }
 
-    private ProtocolDispatchResult HandleMedia(string operation, ProtocolEnvelope envelope, ProtocolRobotIdentity identity)
+    // Photos stay on the robot (Zane): Media ops answer like the cloud did but nothing is stored, so List/Get/
+    // Remove are always empty and Create echoes a record. An empty upload still errors so an old robot keeps it.
+    private ProtocolDispatchResult HandleMedia(string operation, ProtocolEnvelope envelope)
     {
-        var body = envelope.TryParseBody();
-
-        // Loop ids are no boundary (bootstrap robots all share openjibo-default-loop), so a robot only sees
-        // what it uploaded itself, and never an empty upload (the Gallery spins on those forever).
-        bool Visible(MediaRecord item) => identity.IsResolved &&
-            string.Equals(TryReadMetaString(item.Meta, "deviceId"), identity.DeviceId, StringComparison.OrdinalIgnoreCase) &&
-            TryReadMetaString(item.Meta, "contentLength") != "0";
-
-        if (operation.Equals("List", StringComparison.OrdinalIgnoreCase))
-            return ProtocolDispatchResult.Ok(stateStore.ListMedia(
-                ReadStringArray(body, "loopIds"),
-                ReadLong(body, "after"),
-                ReadLong(body, "before")).Where(Visible).Select(item => MapMedia(item, envelope)).ToArray());
-
-        if (operation.Equals("Get", StringComparison.OrdinalIgnoreCase))
-            return ProtocolDispatchResult.Ok(stateStore.GetMedia(ReadStringArray(body, "paths"))
-                .Where(Visible)
-                .Select(item => MapMedia(item, envelope))
-                .ToArray());
-
-        if (operation.Equals("Remove", StringComparison.OrdinalIgnoreCase))
-            return ProtocolDispatchResult.Ok(stateStore.RemoveMedia(stateStore.GetMedia(ReadStringArray(body, "paths"))
-                    .Where(Visible).Select(item => item.Path).ToArray())
-                .Select(item => MapMedia(item, envelope))
-                .ToArray());
-
         if (!operation.Equals("Create", StringComparison.OrdinalIgnoreCase))
             return ProtocolDispatchResult.Ok(Array.Empty<object>());
 
-        var bodyBytes = ReadBodyBytes(envelope);
-        // An error keeps the photo queued on the robot; success would let it drop its only copy.
-        if (bodyBytes.Length == 0)
+        if (ReadBodyBytes(envelope).Length == 0)
             return ProtocolDispatchResult.Raw(400,
                 "{\"__type\":\"ValidationException\",\"message\":\"media body required\"}",
                 "application/x-amz-json-1.1");
 
-        var loopId = ReadHeader(envelope, "x-loop-id") ?? ReadString(body, "loopId") ?? stateStore.GetLoops()[0].LoopId;
-        var path = ReadHeader(envelope, "x-path") ??
-                   ReadString(body, "path") ?? $"/media/{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
-        var type = ReadHeader(envelope, "x-type") ?? ReadString(body, "type") ?? "unknown";
-        var reference = ReadHeader(envelope, "x-reference") ?? ReadString(body, "reference") ?? string.Empty;
-        var isEncrypted = ReadBooleanHeader(envelope, "x-encrypted") || ReadBool(body, "isEncrypted");
-        var meta = ReadObject(body, "meta") ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        meta["deviceId"] = identity.DeviceId;
-        meta["identitySource"] = identity.Source;
-        meta["authScheme"] = identity.Aws.AuthScheme;
-        meta["awsSigV4"] = identity.Aws.IsSigV4;
-        meta["awsSigV3"] = identity.Aws.IsSigV3;
-        meta["awsAccessKeyFingerprint"] = identity.Aws.AccessKeyFingerprint;
-        meta["awsSignedHeadersPresent"] = identity.Aws.SignedHeadersPresent;
-        meta["awsSignsRobotHeader"] = identity.Aws.SignsRobotHeader;
-        meta["awsSignsTransactionHeader"] = identity.Aws.SignsTransactionHeader;
-        var contentType = ReadHeader(envelope, "Content-Type") ?? "application/octet-stream";
-        meta["contentType"] = contentType;
-        meta["contentLength"] = bodyBytes.Length;
-        meta["contentSha256"] = Convert.ToHexString(SHA256.HashData(bodyBytes)).ToLowerInvariant();
-        if (!string.IsNullOrWhiteSpace(envelope.BodyText)) meta["bodyText"] = envelope.BodyText;
-
-        _mediaContentStore.StoreAsync(path, contentType,
-            bodyBytes,
-            meta as IReadOnlyDictionary<string, object?>, CancellationToken.None).GetAwaiter().GetResult();
-
-        return ProtocolDispatchResult.Ok(
-            MapMedia(stateStore.CreateMedia(loopId, path, type, reference, isEncrypted, meta), envelope));
+        var body = envelope.TryParseBody();
+        return ProtocolDispatchResult.Ok(MapMedia(new MediaRecord
+        {
+            Path = ReadHeader(envelope, "x-path") ?? ReadString(body, "path") ??
+                   $"/media/{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}",
+            MediaType = ReadHeader(envelope, "x-type") ?? ReadString(body, "type") ?? "unknown",
+            Reference = ReadHeader(envelope, "x-reference") ?? ReadString(body, "reference") ?? string.Empty,
+            LoopId = ReadHeader(envelope, "x-loop-id") ?? ReadString(body, "loopId") ?? stateStore.GetLoops()[0].LoopId,
+            IsEncrypted = ReadBooleanHeader(envelope, "x-encrypted") || ReadBool(body, "isEncrypted")
+        }, envelope));
     }
 
     private static byte[] ReadBodyBytes(ProtocolEnvelope envelope) =>
@@ -1903,27 +1859,6 @@ public sealed partial class JiboCloudProtocolService(
                 ReadObject(body, "dependencies")))),
             "RemoveUpdate" => ProtocolDispatchResult.Ok(MapUpdate(stateStore.RemoveUpdate(ReadString(body, "id")))),
             _ => ProtocolDispatchResult.Ok(Array.Empty<object>())
-        };
-    }
-
-    private ProtocolDispatchResult HandleMediaContent(ProtocolEnvelope envelope)
-    {
-        var path = Uri.UnescapeDataString(envelope.Path["/media/".Length..]);
-        var candidatePaths = new[] { path, $"/{path}" };
-        var media = stateStore.GetMedia(candidatePaths).FirstOrDefault();
-        if (media is null || media.IsDeleted) return ProtocolDispatchResult.Raw(404, string.Empty);
-
-        var storedContent = _mediaContentStore.LoadAsync(media.Path, CancellationToken.None).GetAwaiter().GetResult();
-        var contentType = storedContent?.ContentType ?? TryReadMetaString(media.Meta, "contentType") ??
-            "application/octet-stream";
-        var bytes = storedContent?.Content ??
-                    Encoding.UTF8.GetBytes(TryReadMetaString(media.Meta, "bodyText") ?? string.Empty);
-        return new ProtocolDispatchResult
-        {
-            StatusCode = 200,
-            ContentType = contentType,
-            BodyBytes = bytes,
-            BodyText = Encoding.UTF8.GetString(bytes)
         };
     }
 
@@ -2484,13 +2419,6 @@ public sealed partial class JiboCloudProtocolService(
             isDeleted = item.IsDeleted,
             meta = item.Meta
         };
-    }
-
-    private static string? TryReadMetaString(IDictionary<string, object?> meta, string key)
-    {
-        return meta.TryGetValue(key, out var value)
-            ? value?.ToString()
-            : null;
     }
 
     private static string? ResolveBackupId(JsonElement? body)
