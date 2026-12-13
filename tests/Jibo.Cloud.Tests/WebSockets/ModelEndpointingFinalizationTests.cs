@@ -281,8 +281,41 @@ public sealed class ModelEndpointingFinalizationTests
         Assert.False(turnState.AwaitingTurnCompletion);
     }
 
+    [Fact]
+    public async Task RejectedSingleWord_RetriesOncePerSecondUntilItClosesAsNoInput()
+    {
+        // Prod: a lone word that isn't a command ("airplay") was re-transcribed 60-90 times in ~4 s, once per
+        // 50 ms watchdog tick, because the finished BEefyER stream keeps its endpoint flag set.
+        var fake = new FakeIncrementalSttSession { PartialText = "airplay", IsEndpoint = true, AllowAudioGapEndpointing = false };
+        var service = CreateService(fake, out _);
+        var session = CreateArmedSession(fake);
+        var turnState = session.TurnState;
+        turnState.ListenRules = ["launch", "globals/global_commands_launch"];
+        var envelope = new WebSocketMessageEnvelope
+        {
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Text = """{"type":"IDLE"}"""
+        };
+        var step = TimeSpan.FromMilliseconds(50);
+        var elapsed = TimeSpan.Zero;
+        IReadOnlyList<WebSocketReply> replies = [];
+        while (replies.Count == 0 && elapsed < TimeSpan.FromSeconds(8))
+        {
+            elapsed += step;
+            turnState.FirstAudioReceivedUtc = DateTimeOffset.UtcNow - elapsed;
+            turnState.LastAudioReceivedUtc = DateTimeOffset.UtcNow;
+            if (turnState.LastAutoFinalizeAttemptUtc is { } last) turnState.LastAutoFinalizeAttemptUtc = last - step;
+            if (turnState.AgentPartialChangedUtc is { } changed) turnState.AgentPartialChangedUtc = changed - step;
+            replies = await service.HandleIdleAsync(session, envelope);
+        }
+
+        using var listen = JsonDocument.Parse(replies.First(reply => reply.Text!.Contains("\"LISTEN\"")).Text!);
+        Assert.Equal("SOS_TIMEOUT", listen.RootElement.GetProperty("data").GetProperty("asr").GetProperty("annotation").GetString());
+        Assert.InRange(fake.TranscribeCount, 1, 7);
+    }
+
     private static string? Transcribed(FakeIncrementalSttSession? incremental)
     {
+        if (incremental is not null) incremental.TranscribeCount++;
         // Real BEefyER: transcribing finishes the stream, so it never reports another endpoint.
         if (incremental is { EndpointOnlyOnce: true }) incremental.IsEndpoint = false;
         return incremental?.PartialText;
@@ -421,6 +454,7 @@ public sealed class ModelEndpointingFinalizationTests
         public bool IsEndpoint { get; set; }
         public bool ResetEndpointCalled { get; private set; }
         public bool EndpointOnlyOnce { get; init; }
+        public int TranscribeCount { get; set; }
 
         public void AcceptFrames(IReadOnlyList<byte[]> frames)
         {

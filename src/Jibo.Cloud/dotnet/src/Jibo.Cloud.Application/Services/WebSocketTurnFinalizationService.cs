@@ -2481,6 +2481,14 @@ public sealed class WebSocketTurnFinalizationService(
         var deferredRetryDue = turnState.FinalizeAttemptCount > 0 &&
                                turnState.LastAutoFinalizeAttemptUtc is { } lastAttempt &&
                                now - lastAttempt >= AutoFinalizeDeferredRetryInterval;
+        // Between those re-checks only new words, EOS or the hard limit re-run a deferred turn: the finished stream's
+        // endpoint flag, a stable transcript and trailing silence stay true, and re-transcribed the same audio every
+        // 50 ms watchdog tick (prod: 60-90 identical resolves of a rejected single word before its 5 s no-input).
+        if (turnState is { FinalizeAttemptCount: > 0, LastAutoFinalizeAttemptUtc: { } lastDeferredAttempt,
+                IncrementalSttSession.IsAvailable: true } &&
+            !deferredRetryDue && !receivedEndOfStream && !reachedHardTimeout &&
+            !(turnState.AgentPartialChangedUtc > lastDeferredAttempt))
+            return false;
         var closeTrigger = receivedEndOfStream || reachedHardTimeout || transcriptHintEarlyFinalize || deferredRetryDue ||
                            agentTranscriptPaused;
         if (modelConfigured && IsModelEndpointingActive(session))
