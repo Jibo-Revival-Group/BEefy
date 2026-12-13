@@ -302,9 +302,12 @@ internal sealed class WebSocketRequestCoordinator(
                         break;
                     }
                 }
-                catch (WebSocketException exception)
+                // Robots drop TCP without a close frame. Kestrel then cancels RequestAborted (the pending receive
+                // throws TaskCanceledException) or aborts the socket mid-send: a premature close, not a server error.
+                catch (Exception exception) when (
+                    exception is WebSocketException { WebSocketErrorCode: WebSocketError.ConnectionClosedPrematurely } ||
+                    context.RequestAborted.IsCancellationRequested || socket.State == WebSocketState.Aborted)
                 {
-                    if (exception.WebSocketErrorCode != WebSocketError.ConnectionClosedPrematurely) throw;
                     isPrematureClose = true;
                     logger.LogDebug(exception,
                         "WebSocket connection closed prematurely connectionId={ConnectionId} kind={Kind}",
@@ -380,7 +383,7 @@ internal sealed class WebSocketRequestCoordinator(
             webSocketService.MarkPrematureSocketLoopEnded(session, loopTransId);
 
         await telemetrySink.RecordConnectionClosedAsync(closeEnvelope, session,
-            $"socket-loop-ended{(isPrematureClose ? "-prematurely" : string.Empty)}", context.RequestAborted);
+            $"socket-loop-ended{(isPrematureClose ? "-prematurely" : string.Empty)}", CancellationToken.None); // RequestAborted has usually fired by now
         logger.LogInformation(
             "WebSocket connection closed connectionId={ConnectionId} kind={Kind} sessionId={SessionId} " +
             "deviceId={DeviceId} tokenFingerprint={TokenFingerprint} prematureClose={PrematureClose}",

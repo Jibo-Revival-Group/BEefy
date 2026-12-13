@@ -93,6 +93,29 @@ public sealed class WebSocketRequestCoordinatorTests
     }
 
     [Fact]
+    public async Task HandleAsync_RobotDropsConnection_EndsAsPrematureCloseAndRecordsTheClose()
+    {
+        // Prod: robots drop TCP without a close frame, Kestrel cancels RequestAborted and the pending receive
+        // threw TaskCanceledException out of HandleAsync ("HTTP request failed" ERR, no close record).
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var socket = new FakeWebSocket { PauseBeforeReceiveNumber = 1, ReceiveGate = gate };
+        var context = CreateContext(socket);
+        using var aborted = new CancellationTokenSource();
+        context.RequestAborted = aborted.Token;
+        context.Request.Host = new HostString("neo-hub.jibo.com");
+        context.Request.Path = "/listen";
+        var coordinator = CreateCoordinator(out var telemetrySink, out var store);
+        context.Request.Headers.Authorization = $"Bearer {store.IssueHubToken("robot-dropped")}";
+
+        var handle = coordinator.HandleAsync(context);
+        aborted.Cancel();
+        await handle.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Contains("closed:socket-loop-ended-prematurely", telemetrySink.Events);
+        Assert.False(telemetrySink.ClosedWithCanceledToken);
+    }
+
+    [Fact]
     public async Task HandleAsync_PathTokenFrames_UseSingleConnectionScopedSession()
     {
         var listen =
@@ -374,6 +397,8 @@ public sealed class WebSocketRequestCoordinatorTests
 
         public CloudSession? ClosedSession { get; private set; }
 
+        public bool ClosedWithCanceledToken { get; private set; }
+
         public Task RecordConnectionOpenedAsync(WebSocketMessageEnvelope envelope, CloudSession session,
             CancellationToken cancellationToken = default)
         {
@@ -410,6 +435,7 @@ public sealed class WebSocketRequestCoordinatorTests
         {
             Events.Add($"closed:{reason}");
             ClosedSession = session;
+            ClosedWithCanceledToken = cancellationToken.IsCancellationRequested;
             return Task.CompletedTask;
         }
     }
