@@ -363,6 +363,16 @@ public sealed class ResponsePlanToSocketMessagesMapper
             session.Metadata.Remove(SearchThinkingPreludeFactory.PreludeMetadataKey);
 
         var messages = new List<SocketReplyPlan>();
+        // The robot's listen loop leaves its post-hotword state only on a final LISTEN or SKILL_* message, and
+        // ignores "Hey Jibo" until then: a lone LISTEN+EOS left it deaf until its hub socket timed out (~100 s).
+        IReadOnlyList<SocketReplyPlan> CloseTurnIfNothingFollows()
+        {
+            if (skipListenAndEos || messages.Count != 2) return messages;
+            listenPayload["final"] = true;
+            messages[isAnswerCloudSkill || isPerformanceCloudLaunch ? 1 : 0] =
+                new SocketReplyPlan(JsonSerializer.Serialize(listenPayload));
+            return messages;
+        }
         if (!skipListenAndEos)
         {
             // Pegasus cloud-skill order: EOS then non-final LISTEN, then SKILL_ACTION later.
@@ -441,14 +451,14 @@ public sealed class ResponsePlanToSocketMessagesMapper
         }
 
         if (isStopCommand)
-            return messages;
+            return CloseTurnIfNothingFollows();
 
         if (isSleepCommand)
         {
             // The initial LISTEN match routes sleep directly to @be/idle. Do not also send a
             // delayed redirect: stock BE treats it as a second local launch and briefly refreshes
             // the circadian state from ASLEEP through SELECT_INTENT.
-            return messages;
+            return CloseTurnIfNothingFollows();
         }
 
         if (isWakeUpCommand)
@@ -456,7 +466,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
             // @be/greetings is the stock robot's own wake fallback. As with
             // sleep, send it only in the initial LISTEN match: a delayed second
             // launch can interrupt the local circadian wake transition.
-            return messages;
+            return CloseTurnIfNothingFollows();
         }
 
         if (isTurnAroundCommand && !nativeGlobal) // a native global already launched @be/idle in the LISTEN match
@@ -545,7 +555,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 JsonSerializer.Serialize(BuildSkillPayload(plan, transId, speak!, skill, outboundAsrText)),
                 cloudSpeakDelayMs));
 
-        return messages;
+        return CloseTurnIfNothingFollows();
     }
 
     public static IReadOnlyList<SocketReplyPlan> MapProactive(

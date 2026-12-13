@@ -26,6 +26,8 @@ public sealed class AgentModeTests
         var listen = Assert.Single(messages, message => message.GetProperty("type").GetString() == "LISTEN");
         Assert.Equal("@be/agent", listen.GetProperty("data").GetProperty("match").GetProperty("skillID").GetString());
         Assert.DoesNotContain(messages, message => message.GetProperty("type").GetString() is "SKILL_ACTION" or "SKILL_REDIRECT");
+        // Nothing follows the LISTEN, so it must end the hub turn or the robot ignores "Hey Jibo" for ~100 s.
+        Assert.True(listen.GetProperty("final").GetBoolean());
     }
 
     [Theory]
@@ -70,7 +72,9 @@ public sealed class AgentModeTests
         Assert.Empty(plan.Actions.OfType<InvokeNativeSkillAction>());
         Assert.All(plan.Actions.OfType<SpeakAction>(), action => Assert.Empty(action.Text));
         var messages = Messages(plan, turn);
-        var data = Assert.Single(messages, message => message.GetProperty("type").GetString() == "LISTEN").GetProperty("data");
+        var listen = Assert.Single(messages, message => message.GetProperty("type").GetString() == "LISTEN");
+        Assert.True(listen.GetProperty("final").GetBoolean()); // each chat turn ends the hub turn, so "Hey Jibo" works after the chat
+        var data = listen.GetProperty("data");
         Assert.Equal(text, data.GetProperty("asr").GetProperty("text").GetString());
         Assert.Equal("skill_listen", data.GetProperty("nlu").GetProperty("intent").GetString());
         Assert.DoesNotContain(messages, message => message.GetProperty("type").GetString() is "SKILL_ACTION" or "SKILL_REDIRECT");
