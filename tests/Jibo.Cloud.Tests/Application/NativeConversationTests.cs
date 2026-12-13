@@ -102,6 +102,25 @@ public sealed class NativeConversationTests
     }
 
     [Theory]
+    [InlineData("start the stopwatch", "beginning")]
+    [InlineData("go to the next page", "right")]
+    public async Task LaunchGuiCommand_SendsNullMatchSoTheRobotDoesNotWaitOnNimbus(string text, string intent)
+    {
+        // Pegasus answered a launch listen with no skill match with match: null; any match object makes the
+        // robot launch @be/nimbus and time out waiting for a SKILL_ACTION.
+        var turn = Turn(text);
+        turn.Attributes["listenRules"] = new[] { "launch", "globals/gui_nav" };
+        turn.Attributes["listenHotphrase"] = true;
+        var plan = await new DemoConversationBroker(Service()).HandleTurnAsync(turn);
+        var messages = ResponsePlanToSocketMessagesMapper.Map(plan, turn, new CloudSession(), true)
+            .Select(m => JsonDocument.Parse(m.Text).RootElement.Clone()).ToArray();
+        var data = messages.Single(m => m.GetProperty("type").GetString() == "LISTEN").GetProperty("data");
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("match").ValueKind);
+        Assert.Equal(intent, data.GetProperty("nlu").GetProperty("intent").GetString());
+        Assert.DoesNotContain(messages, m => m.GetProperty("type").GetString() is "SKILL_ACTION" or "SKILL_REDIRECT");
+    }
+
+    [Theory]
     [InlineData("over here", "overHere")]
     [InlineData("turn away", "turnAway")]
     public async Task NativeGlobalGesturesGoToIdleWithoutCloudSpeech(string text, string intent)

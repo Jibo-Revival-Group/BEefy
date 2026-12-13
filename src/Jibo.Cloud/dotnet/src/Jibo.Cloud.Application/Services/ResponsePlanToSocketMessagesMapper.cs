@@ -307,6 +307,13 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 skipSurprises = true
             };
         }
+        else if (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn))
+        {
+            // As Pegasus (no IR match on a launch listen): a null match leaves a gui command ("start the stopwatch"
+            // parses as gui_nav beginning) to the robot's globals; any match here makes the robot launch Nimbus,
+            // which waits for a SKILL_ACTION that never comes.
+            listenMatch = null;
+        }
         else
         {
             listenMatch = new
