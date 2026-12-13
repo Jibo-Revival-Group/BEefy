@@ -25,8 +25,9 @@ public sealed partial class JiboInteractionService
         // Home Assistant's Assist tries first (locks, media, states, lists, custom sentences); robots that
         // can't answer (unpaired, older relay or integration) are skipped for an hour.
         string? haSpeech = null;
+        // Assist's built-in time answer ignores the place ("what time is it in london" -> home time).
         if (turn is not null && homeAssistantCommandService is not null &&
-            !string.IsNullOrWhiteSpace(transcript) &&
+            !string.IsNullOrWhiteSpace(transcript) && !IsTimeElsewhereQuestion(lowered) &&
             await homeAssistantCommandService.DispatchConversationAsync(turn, transcript, cancellationToken) is
                 { IsOk: true, Speech: { Length: > 0 } assistSpeech })
             haSpeech = assistSpeech;

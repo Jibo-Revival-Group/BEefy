@@ -359,6 +359,7 @@ public sealed class HomeAssistantEntityAwareTests
     [InlineData("who is the president of the united states", "Not any", true, "knowledge_search")]
     [InlineData("how many lights are on", "0", false, "ha_conversation")]
     [InlineData("which lights are on", "Kitchen and Hall", true, "ha_conversation")]
+    [InlineData("what time is it in london", "1:32 AM", true, "knowledge_search")]
     public async Task AssistNothingMatchedAnswer_LetsTheKnowledgeSearchAnswerFirst(
         string transcript, string assistSpeech, bool searchFinds, string intent)
     {
