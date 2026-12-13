@@ -59,6 +59,9 @@ public sealed class WebSocketTurnFinalizationService(
     // post-speech arrival gap instead of waiting for the hard speech timeout.
     private static readonly TimeSpan AutoFinalizeDeferredIncompleteAudioGap = TimeSpan.FromMilliseconds(900);
     private static readonly TimeSpan AutoFinalizeDeferredRetryInterval = TimeSpan.FromSeconds(1);
+    // An "incomplete" deferral ends once the transcript has not changed for this long, even if
+    // room audio (TV, music, a live stream) never goes quiet: the person has stopped talking.
+    private static readonly TimeSpan IncompleteDeferralStableTranscriptLimit = TimeSpan.FromSeconds(2);
 
     // Safety net only when VAD cannot see trailing quiet. Mid-utterance probes at
     // ~1.2s caused incomplete STT retries that stacked to ~3-3.5s on longer commands.
@@ -70,6 +73,7 @@ public sealed class WebSocketTurnFinalizationService(
     private static readonly TimeSpan AutoFinalizeHardBufferedAudioAge = TimeSpan.FromSeconds(8);
     // Agent Mode is free conversation: people pause to think mid-sentence, so only a long pause ends the turn.
     private static readonly TimeSpan AgentConversationPause = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan PartialTranscriptStablePause = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan AutoFinalizeNoAudioListenAge = TimeSpan.FromSeconds(9);
     private static readonly TimeSpan AutoFinalizeMissingTranscriptFallbackAge = TimeSpan.FromMilliseconds(4200);
     private static readonly TimeSpan AutoFinalizeRejectedSingleWordNoInputAge = TimeSpan.FromSeconds(5);
@@ -1200,6 +1204,8 @@ public sealed class WebSocketTurnFinalizationService(
         session.TurnState.AgentPartialChangedUtc = null;
         session.TurnState.LastAutoFinalizeAttemptUtc = null;
         session.TurnState.DeferredIncompleteAudioBytes = 0;
+        session.TurnState.DeferredIncompleteTranscript = null;
+        session.TurnState.DeferredIncompleteTranscriptSinceUtc = null;
         session.TurnState.BufferedAudioFrames.Clear();
         session.TurnState.FinalizeAttemptCount = 0;
         session.TurnState.AutoFinalizeBlockedUntilUtc = null;
@@ -1240,6 +1246,8 @@ public sealed class WebSocketTurnFinalizationService(
         turnState.AgentPartialChangedUtc = null;
         turnState.LastAutoFinalizeAttemptUtc = null;
         turnState.DeferredIncompleteAudioBytes = 0;
+        turnState.DeferredIncompleteTranscript = null;
+        turnState.DeferredIncompleteTranscriptSinceUtc = null;
         turnState.ListenSosTimeout = null;
         turnState.ListenMaxSpeechTimeout = null;
         turnState.BufferedAudioChunkCount = 0;
@@ -2825,9 +2833,13 @@ public sealed class WebSocketTurnFinalizationService(
 
     // Agent Mode under steady room noise (TV, fan): the audio never goes quiet for the 1.5 s pause, so the turn ran to
     // the 45 s limit. Words stopping for that long in the streaming transcript is the same pause.
-    private static bool IsAgentTranscriptPaused(WebSocketTurnState turnState, DateTimeOffset now)
+    // Any listen: once the streaming words stop changing, the person is done even if TV/music/a live stream
+    // keeps the room loud (prod: ~3% of turns waited for the 20 s hard limit after the words were known).
+    public static bool IsAgentTranscriptPaused(WebSocketTurnState turnState, DateTimeOffset now)
     {
-        if (!turnState.ListenRules.Contains(AgentModeRouting.ConversationRule, StringComparer.OrdinalIgnoreCase)) return false;
+        var pause = turnState.ListenRules.Contains(AgentModeRouting.ConversationRule, StringComparer.OrdinalIgnoreCase)
+            ? AgentConversationPause
+            : PartialTranscriptStablePause;
         var text = turnState.IncrementalSttSession is { IsAvailable: true } incremental ? incremental.PartialText?.Trim() : null;
         if (string.IsNullOrEmpty(text)) return false;
         if (!string.Equals(text, turnState.AgentPartialText, StringComparison.Ordinal))
@@ -2836,7 +2848,7 @@ public sealed class WebSocketTurnFinalizationService(
             turnState.AgentPartialChangedUtc = now;
             return false;
         }
-        return turnState.AgentPartialChangedUtc is { } changed && now - changed >= AgentConversationPause;
+        return turnState.AgentPartialChangedUtc is { } changed && now - changed >= pause;
     }
 
     private static bool IsAgentConversationMidThought(WebSocketTurnState turnState) =>
@@ -3906,6 +3918,7 @@ public sealed class WebSocketTurnFinalizationService(
 
         var normalized = NormalizeUsableTranscript(turn.NormalizedTranscript ?? turn.RawTranscript);
         if (string.IsNullOrWhiteSpace(normalized)) return false;
+        forceCloseIncomplete = forceCloseIncomplete || DeferredTranscriptStoppedChanging(turnState, normalized);
         var commandTranscript = TranscriptTextNormalizer.ExtractWakePhraseCommand(normalized);
         if (!string.IsNullOrWhiteSpace(commandTranscript))
             normalized = NormalizeUsableTranscript(commandTranscript);
@@ -4291,8 +4304,25 @@ public sealed class WebSocketTurnFinalizationService(
         if (completeness.IsComplete)
             return false;
 
+        if (DeferredTranscriptStoppedChanging(turnState, transcript))
+            return false;
+
         reason = completeness.Reason;
         return true;
+    }
+
+    public static bool DeferredTranscriptStoppedChanging(WebSocketTurnState turnState, string? transcript)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (!string.Equals(turnState.DeferredIncompleteTranscript, transcript, StringComparison.OrdinalIgnoreCase) ||
+            !turnState.DeferredIncompleteTranscriptSinceUtc.HasValue)
+        {
+            turnState.DeferredIncompleteTranscript = transcript;
+            turnState.DeferredIncompleteTranscriptSinceUtc = now;
+            return false;
+        }
+
+        return now - turnState.DeferredIncompleteTranscriptSinceUtc.Value >= IncompleteDeferralStableTranscriptLimit;
     }
 
     private static bool HasDeferredIncompleteAudioGap(WebSocketTurnState turnState)

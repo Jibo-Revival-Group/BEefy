@@ -49,6 +49,9 @@ public sealed class WebSocketTurnState
     /// Early probes must wait for additional audio before re-running STT.
     /// </summary>
     public int DeferredIncompleteAudioBytes { get; set; }
+    /// <summary>Transcript last seen by an incomplete deferral, and since when it has not changed.</summary>
+    public string? DeferredIncompleteTranscript { get; set; }
+    public DateTimeOffset? DeferredIncompleteTranscriptSinceUtc { get; set; }
     public List<byte[]> BufferedAudioFrames { get; } = [];
     public int FinalizeAttemptCount { get; set; }
     public string? LastLocalNoInputRule { get; set; }
