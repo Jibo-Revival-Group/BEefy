@@ -300,11 +300,17 @@ public sealed partial class JiboInteractionService
         if (string.IsNullOrWhiteSpace(normalized)) return false;
 
         if (AsrCommandCatalog.Time.Contains(normalized, StringComparer.Ordinal)) return true;
+        if (IsTimeElsewhereQuestion(normalized)) return false;
 
         return normalized.StartsWith("what time", StringComparison.Ordinal) ||
                normalized.StartsWith("tell me the time", StringComparison.Ordinal) ||
                normalized.StartsWith("show me the time", StringComparison.Ordinal);
     }
+
+    // "what time is it in london": the robot's clock can only look other places up through Jibo Inc's
+    // retired Google Maps account (403) and shows home time instead, so the knowledge search answers.
+    private static bool IsTimeElsewhereQuestion(string loweredTranscript) =>
+        Regex.IsMatch(loweredTranscript, @"\btime\b.*\bin (?!here\b|the (?:morning|afternoon|evening)\b|\d)[a-z]");
 
     private static bool IsDateRequest(string loweredTranscript)
     {

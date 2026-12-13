@@ -353,6 +353,34 @@ public sealed class HomeAssistantEntityAwareTests
         else { Assert.Equal("ha_conversation", first!.IntentName); Assert.Equal(reply, first.ReplyText); }
     }
 
+    // Assist loosely matches questions to its which/how-many queries and answers "Not any" / "0".
+    [Theory]
+    [InlineData("how many people are there in the world", "0", true, "knowledge_search")]
+    [InlineData("who is the president of the united states", "Not any", true, "knowledge_search")]
+    [InlineData("how many lights are on", "0", false, "ha_conversation")]
+    [InlineData("which lights are on", "Kitchen and Hall", true, "ha_conversation")]
+    public async Task AssistNothingMatchedAnswer_LetsTheKnowledgeSearchAnswerFirst(
+        string transcript, string assistSpeech, bool searchFinds, string intent)
+    {
+        var search = new AnswerKnowledgeSearch(searchFinds
+            ? new KnowledgeSearchResult("An answer.", SearchBackendKind.Wolfram)
+            : KnowledgeSearchResult.NotFound(SearchBackendKind.Wolfram));
+        var (service, _) = CreateServiceWithRespondingHa("ok", speech: assistSpeech, knowledgeSearchService: search);
+
+        var result = await service.BuildDecisionAsync(new TurnContext
+            { RawTranscript = transcript, NormalizedTranscript = transcript, DeviceId = "Ghost-Instance-Onion-Silk" });
+
+        Assert.Equal(intent, result.IntentName);
+        if (intent == "ha_conversation") Assert.Equal(assistSpeech, result.ReplyText);
+    }
+
+    private sealed class AnswerKnowledgeSearch(KnowledgeSearchResult result) : IKnowledgeSearchService
+    {
+        public bool IsConfigured => true;
+        public Task<KnowledgeSearchResult?> SearchAsync(string query, CancellationToken cancellationToken = default) =>
+            Task.FromResult<KnowledgeSearchResult?>(result);
+    }
+
     [Theory]
     [InlineData("turn on the ac")]
     [InlineData("turn on the sound machine")]
@@ -519,7 +547,8 @@ public sealed class HomeAssistantEntityAwareTests
             string? message = null,
             Action<JsonElement>? onCommand = null,
             Action<JiboInteractionService, HomeAssistantCommandService, InMemoryCloudStateStore>? inspect = null,
-            string? speech = null)
+            string? speech = null,
+            IKnowledgeSearchService? knowledgeSearchService = null)
     {
         var snapshotStore = new EncryptedUserDataSnapshotStore(
             Path.Combine(Path.GetTempPath(), $"openjibo-ha-aware-{Guid.NewGuid():N}.json"),
@@ -555,7 +584,8 @@ public sealed class HomeAssistantEntityAwareTests
             new InMemoryPersonalMemoryStore(),
             cloudStateStore: cloudStateStore,
             homeAssistantCommandService: commandService,
-            homeAssistantPendingClimateStore: pendingStore);
+            homeAssistantPendingClimateStore: pendingStore,
+            knowledgeSearchService: knowledgeSearchService);
 
         inspect?.Invoke(service, commandService, cloudStateStore);
         return (new RespondingHaService(service, relay, socket), pendingStore);

@@ -24,17 +24,34 @@ public sealed partial class JiboInteractionService
 
         // Home Assistant's Assist tries first (locks, media, states, lists, custom sentences); robots that
         // can't answer (unpaired, older relay or integration) are skipped for an hour.
+        string? haSpeech = null;
         if (turn is not null && homeAssistantCommandService is not null &&
             !string.IsNullOrWhiteSpace(transcript) &&
             await homeAssistantCommandService.DispatchConversationAsync(turn, transcript, cancellationToken) is
-                { IsOk: true, Speech: { Length: > 0 } haSpeech })
-            return new JiboInteractionDecision("ha_conversation", haSpeech);
+                { IsOk: true, Speech: { Length: > 0 } assistSpeech })
+            haSpeech = assistSpeech;
 
         var isQuestion = TranscriptHeuristics.IsLikelyQuestion(transcript);
+        // Assist's "nothing matched" answers ("Not any", "0") to a question it only matched loosely
+        // ("who is the president" -> a which-query) wait until the knowledge search has had its turn.
+        var haNoMatch = haSpeech is not null && isQuestion && IsAssistNoMatchAnswer(haSpeech);
+        if (haSpeech is not null && !haNoMatch)
+            return new JiboInteractionDecision("ha_conversation", haSpeech);
+        var haFallback = haNoMatch ? new JiboInteractionDecision("ha_conversation", haSpeech!) : null;
+
         if (!isQuestion)
             return ChitchatStateMachine.BuildNotUnderstoodDecision(transcript);
 
-        var isWhoWhatLookup = WikipediaLookupParser.TryParse(transcript, out _);
+        // The knowledge search has no map of what's near the robot and only ever said "I can't find anything".
+        // shortcut: no places lookup, upgrade to a POI search (TomTom's key is already configured) if wanted.
+        if (NearbyPlaceQuestion.Match(TranscriptTextNormalizer.NormalizeLooseText(transcript)) is { Success: true } nearby)
+            return new JiboInteractionDecision("nearby_place",
+                $"I can't look up places near you yet, so I don't know where the closest {nearby.Groups["place"].Value} is.");
+
+        var isWhoWhatLookup = WikipediaLookupParser.TryParse(transcript, out var lookupSubject);
+        // "what's the speed of sound", "who is the president": a description, not a name, which Wikipedia's title
+        // search matches to an album or the office; the knowledge search answers those, Wikipedia is the recheck.
+        var searchFirst = lookupSubject?.StartsWith("the ", StringComparison.Ordinal) == true;
         var skipKnowledgeSearch = SkillListenOwnership.IsNonQuestionKnowledgeQuery(lowered);
         var willSearch =
             !skipKnowledgeSearch &&
@@ -44,7 +61,7 @@ public sealed partial class JiboInteractionService
         if (willSearch)
             await EnsureSearchThinkingPreludeAsync(cancellationToken);
 
-        var wikipediaLookup = skipKnowledgeSearch
+        var wikipediaLookup = skipKnowledgeSearch || searchFirst
             ? null
             : await TryLookupWikipediaAsync(transcript, cancellationToken);
         if (IsWikipediaFound(wikipediaLookup))
@@ -64,6 +81,7 @@ public sealed partial class JiboInteractionService
                 bypassCache: true);
             if (IsWikipediaFound(wikipediaRecheck))
                 return BuildWikipediaFoundDecision(wikipediaRecheck!);
+            if (haFallback is not null) return haFallback;
 
             if (IsKnowledgeSearchUnavailable(searchDecision) ||
                 wikipediaRecheck?.Outcome == WikipediaSummaryOutcome.Unavailable ||
@@ -73,6 +91,7 @@ public sealed partial class JiboInteractionService
             return ChitchatStateMachine.BuildKnowledgeSearchNotFoundDecision(transcript);
         }
 
+        if (haFallback is not null) return haFallback;
         if (searchDecision is not null)
             return searchDecision;
 
@@ -80,6 +99,12 @@ public sealed partial class JiboInteractionService
             BuildGenericReply(catalog, transcript, lowered),
             transcript);
     }
+
+    private static readonly System.Text.RegularExpressions.Regex NearbyPlaceQuestion = new(
+        @"^(?:where(?:'s| s| is| are)|what(?:'s| s| is)|find(?: me)?|is there) (?:the |a |an )?(?:(?:nearest|closest) (?<place>.+)|(?<place>.+?) (?:near me|near here|nearby|around here))$");
+
+    private static bool IsAssistNoMatchAnswer(string speech) =>
+        speech.Trim().TrimEnd('.').ToLowerInvariant() is "0" or "not any";
 
     private async Task EnsureSearchThinkingPreludeAsync(CancellationToken cancellationToken)
     {

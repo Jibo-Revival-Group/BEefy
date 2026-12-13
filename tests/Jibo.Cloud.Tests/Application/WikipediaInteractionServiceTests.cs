@@ -29,6 +29,26 @@ public sealed class WikipediaInteractionServiceTests
             decision.ReplyText);
     }
 
+    // Wikipedia's title search turns "the speed of sound" into an EP of that name.
+    [Fact]
+    public async Task BuildDecisionAsync_WhatIsTheDescription_AsksTheKnowledgeSearchFirst()
+    {
+        var service = CreateService(
+            wikipediaSummaryProvider: new StubWikipediaSummaryProvider(
+                "The Speed of Sound is the second extended play by Australian boy band In Stereo."),
+            knowledgeSearchService: new CapturingKnowledgeSearchService(
+                new KnowledgeSearchResult("The speed of sound is about 343 meters per second.", SearchBackendKind.Wolfram)));
+
+        var decision = await service.BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "what's the speed of sound",
+            NormalizedTranscript = "what's the speed of sound"
+        });
+
+        Assert.Equal("knowledge_search", decision.IntentName);
+        Assert.Contains("343 meters per second", decision.ReplyText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task BuildDecisionAsync_WhoIsOrdinal_FallsThroughToKnowledgeSearch()
     {

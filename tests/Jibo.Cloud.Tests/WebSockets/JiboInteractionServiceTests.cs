@@ -2102,6 +2102,50 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("EmotionQuery", decision.ContextUpdates![ChitchatRouteKey]);
     }
 
+    [Theory]
+    [InlineData("how many episodes of mad men were there", false)]
+    [InlineData("how mad are you", true)]
+    [InlineData("does jibo get sad", true)]
+    public async Task BuildDecisionAsync_MoodWordAboutSomethingElse_IsNotAMoodQuestion(string transcript, bool mood)
+    {
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext
+            { RawTranscript = transcript, NormalizedTranscript = transcript });
+
+        Assert.Equal(mood, decision.IntentName == "emotion_query");
+    }
+
+    // The robot's clock can't look other cities up any more (Jibo Inc's Google Maps account), so it showed home time.
+    [Theory]
+    [InlineData("what time is it in london", "knowledge_search")]
+    [InlineData("what's the time in tokyo", "knowledge_search")]
+    [InlineData("what time is it", "time")]
+    [InlineData("what time is it in here", "time")]
+    public async Task BuildDecisionAsync_TimeInAnotherPlace_AsksTheKnowledgeSearch(string transcript, string intent)
+    {
+        var service = CreateService(knowledgeSearchService: new StubKnowledgeSearchService(
+            new KnowledgeSearchResult("The time in London is 6:08 AM.", SearchBackendKind.Wolfram)));
+
+        var decision = await service.BuildDecisionAsync(new TurnContext
+            { RawTranscript = transcript, NormalizedTranscript = transcript });
+
+        Assert.Equal(intent, decision.IntentName);
+    }
+
+    [Theory]
+    [InlineData("where's the closest grocery store", "grocery store")]
+    [InlineData("where is the nearest restaurant", "restaurant")]
+    [InlineData("is there a pharmacy near me", "pharmacy")]
+    public async Task BuildDecisionAsync_NearbyPlace_SaysItCannotLookUpPlaces(string transcript, string place)
+    {
+        var search = new StubKnowledgeSearchService(KnowledgeSearchResult.NotFound(SearchBackendKind.Wolfram));
+        var decision = await CreateService(knowledgeSearchService: search).BuildDecisionAsync(new TurnContext
+            { RawTranscript = transcript, NormalizedTranscript = transcript });
+
+        Assert.Equal("nearby_place", decision.IntentName);
+        Assert.Equal($"I can't look up places near you yet, so I don't know where the closest {place} is.", decision.ReplyText);
+        Assert.Equal(0, search.SearchCount);
+    }
+
     [Fact]
     public async Task BuildDecisionAsync_YouSeemSad_RoutesThroughPegasusEmotionAssertionPhrase()
     {

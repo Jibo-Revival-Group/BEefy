@@ -618,8 +618,10 @@ internal static class ChitchatStateMachine
 
         if (!TryResolveEmotionFromText(loweredTranscript, out _)) return false;
 
-        return StartsWithAnyPhrase(loweredTranscript, EmotionQueryPrefixes) ||
-               StartsWithAnyPhrase(loweredTranscript, EmotionAssertionPrefixes);
+        // A mood question is about Jibo: "how many episodes of mad men were there" only shares a word.
+        return (StartsWithAnyPhrase(loweredTranscript, EmotionQueryPrefixes) ||
+                StartsWithAnyPhrase(loweredTranscript, EmotionAssertionPrefixes)) &&
+               ContainsAnyPhrase(loweredTranscript, ["you", "your", "yourself", "jibo"]);
     }
 
     private static bool TryResolveEmotionCommand(string loweredTranscript, out string? emotion)

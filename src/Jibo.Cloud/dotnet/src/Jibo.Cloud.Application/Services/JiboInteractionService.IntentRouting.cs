@@ -136,7 +136,8 @@ public sealed partial class JiboInteractionService
 
         if (IsRobotBirthdayQuestion(loweredTranscript)) return "robot_birthday";
 
-        if (string.Equals(clientIntent, "askForTime", StringComparison.OrdinalIgnoreCase)) return "time";
+        if (string.Equals(clientIntent, "askForTime", StringComparison.OrdinalIgnoreCase) &&
+            !IsTimeElsewhereQuestion(loweredTranscript)) return "time";
 
         if (string.Equals(clientIntent, "askForDate", StringComparison.OrdinalIgnoreCase)) return "date";
 
