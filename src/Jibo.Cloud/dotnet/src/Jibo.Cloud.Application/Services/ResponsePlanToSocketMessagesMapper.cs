@@ -307,11 +307,12 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 skipSurprises = true
             };
         }
-        else if (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn))
+        else if (isStopCommand || (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))
         {
-            // As Pegasus (no IR match on a launch listen): a null match leaves a gui command ("start the stopwatch"
-            // parses as gui_nav beginning) to the robot's globals; any match here makes the robot launch Nimbus,
-            // which waits for a SKILL_ACTION that never comes.
+            // As Pegasus (no IR match on a launch listen): a null match leaves a global stop or a gui command ("start
+            // the stopwatch" parses as gui_nav beginning) to the robot's globals (SSM onGlobalParse: the skill's own
+            // STOP handler, else @be/idle); any match here makes the robot launch Nimbus, which waits for a
+            // SKILL_ACTION that never comes.
             listenMatch = null;
         }
         else

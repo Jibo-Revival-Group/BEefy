@@ -4751,6 +4751,9 @@ public sealed class JiboWebSocketServiceTests
         Assert.Equal("stop", nlu.GetProperty("intent").GetString());
         Assert.Equal("global_commands", nlu.GetProperty("domain").GetString());
         Assert.Equal("globals/global_commands_launch", nlu.GetProperty("rules")[0].GetString());
+        // Any match object makes the robot launch @be/nimbus and time out ("something went wrong"); null leaves
+        // the stop to the robot's global handler.
+        Assert.Equal(JsonValueKind.Null, listenPayload.RootElement.GetProperty("data").GetProperty("match").ValueKind);
 
         var session = _store.FindSessionByToken("hub-stop-token");
         Assert.NotNull(session);
