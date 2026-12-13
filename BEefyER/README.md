@@ -276,11 +276,25 @@ header, never in a URL or command argument.
 - `BEEFYER_VAD_SILENCE_MS=320` controls confirmed silence independently of ASR
   context. Raise it toward 400 ms for frequent pauses, or lower it carefully
   toward 200 ms after testing quiet speech and noise. `BEEFYER_VAD_ENABLED=false`
-  restores native token-silence endpointing.
+  restores native token-silence endpointing. On the pegasus robot clips, 288 ms
+  already ended turns inside 0.25 s pauses that 320 ms rides through, and the
+  robot's 0.52 s audio pages hide most of what a shorter window would save.
+- Backup end of speech: when the recognizer has words and then hears no new
+  word for 1.2 s of processed audio while Silero still has not confirmed
+  silence (TV, music, a fan), the worker sends the endpoint with
+  `endpointSource=asr_stable`; new words afterwards send `speech_started`.
+- After an acoustic endpoint has been flushed and only silence followed,
+  `finish` returns the final transcript at once instead of flushing the native
+  stream a second time (~0.2 s saved per turn).
 - Recognition uses native RNNT phrase boosting for Jibo's name and per-turn
   robot ASR hints. Add household names or device names through the JSON array
   `BEEFYER_HOTWORDS`. `BEEFYER_HOTWORD_BOOST=2.5` is the default; `0` disables
   boosting. Hints bias recognition without replacing the recognized transcript.
+  The indexed `nemotron-en` Q8 GGUF has no embedded tokenizer, so the runtime
+  logs `RNNT word boosting requested but no phrases could be tokenized` and
+  boosting is off (passing the checkpoint's SentencePiece model as
+  `--asr.decoder.tokenizer_path` does not turn it on; RNNT needs a GGUF
+  re-converted with the tokenizer embedded).
   BEefy still performs transcript correction and command handling.
 - Startup logs show the model, resolved thread budget, available CPUs, and
   streaming context. Each completed remote recognition logs audio duration,

@@ -85,6 +85,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.pcm_packets = []
         self.settings = []
         self.fail_inference = False
+        self.commits = 0
         self.block_configuration = False
         self.gate = asyncio.Event()
 
@@ -118,6 +119,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
                             current = "light"
                             await socket.send(json.dumps({"type": DELTA, "delta": current, "audio_processed": seconds}))
                     elif json.loads(raw)["type"] == "input_audio_buffer.commit":
+                        self.commits += 1
                         await socket.send(json.dumps({"type": COMPLETED, "transcript": current, "audio_processed": seconds}))
                         await socket.send(json.dumps({"type": "input_audio_buffer.committed"}))
             except Exception as error:
@@ -227,6 +229,38 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.socket.event("finish", streamId=stream, sessionId="robot", turnId="turn", sequence=3)
         final = await self.socket.result("final")
         self.assertEqual(final["text"], "turn on the light")
+
+    async def test_finish_after_silero_segment_skips_second_native_flush(self):
+        class FakeVad:
+            calls = 0
+            def feed(self, pcm):
+                self.calls += 1
+                return [types.SimpleNamespace(kind="endpoint")] if self.calls == 2 else []
+        self.owner.vad_factory = types.SimpleNamespace(stream=lambda silence_ms: FakeVad())
+        stream = self.start()
+        self.audio(stream, 1)
+        await self.socket.result("partial")
+        self.audio(stream, 2)
+        await self.socket.result("endpoint")
+        self.socket.event("finish", streamId=stream, sessionId="robot", turnId="turn", sequence=2)
+        final = await self.socket.result("final")
+        self.assertEqual((final["text"], final["sequence"]), ("turn on the", 2))
+        self.assertEqual(self.commits, 1)  # only the Silero segment commit reached the runtime
+
+    async def test_words_then_no_new_words_end_speech_when_silero_never_does(self):
+        # Music or a fan keeps Silero from confirming silence; the stable transcript still ends the turn.
+        self.owner.vad_factory = types.SimpleNamespace(stream=lambda silence_ms: types.SimpleNamespace(feed=lambda pcm: []))
+        stream = self.start()
+        with patch.object(worker, "STABLE_ENDPOINT_SECONDS", 0.05):
+            self.audio(stream, 1)
+            await self.socket.result("partial")
+            self.audio(stream, 2)
+            await asyncio.sleep(0.05)  # let the reader see the runtime advance past the last word
+            self.audio(stream, 3)
+            endpoint = await self.socket.result("endpoint")
+            self.assertEqual(endpoint["endpointSource"], "asr_stable")
+            self.socket.event("finish", streamId=stream, sessionId="robot", turnId="turn", sequence=3)
+            self.assertEqual((await self.socket.result("final"))["text"], "turn on the light")
 
     async def test_vad_mode_ignores_native_token_silence_endpoints(self):
         class Detector:

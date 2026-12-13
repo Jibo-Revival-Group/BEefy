@@ -36,6 +36,9 @@ MAX_CHAT_IDENTITIES = 4096
 # Longer than the trusted broker's two-minute replay horizon, measured from
 # completed cleanup rather than admission so delayed tasks remain protected.
 CHAT_ID_RETENTION = 300
+# Backup end of speech for noise Silero never calls silence (music, fans, TV) and quiet or one-word
+# replies it never confirms as speech: recognized words, then this much more processed audio with none.
+STABLE_ENDPOINT_SECONDS = 1.2
 
 
 def available_cpu_count() -> int:
@@ -138,6 +141,8 @@ class Turn:
         self.max_backlog = 0.0
         self.vad = owner.vad_factory.stream(owner.config.vad_silence_ms) if owner.vad_factory else None
         self.vad_endpoint = False
+        self.endpoint_source = "silero"
+        self.text_changed_at = 0.0
         self.commit_kind = None
         self.commit_ack = asyncio.Event()
         self.task = asyncio.create_task(self.run())
@@ -201,6 +206,17 @@ class Turn:
         while True:
             item = await asyncio.wait_for(self.queue.get(), self.start.get("maxSpeechSeconds", 20) + 5)
             if item is None:
+                if self.vad_endpoint and not self.partial.strip():
+                    # Silero's segment commit already drained every word and only silence followed, so a
+                    # second native flush would just add ~150-200 ms before the robot can answer.
+                    reader.cancel()
+                    self.emit("final", text=self.text, audioSeconds=self.audio_seconds,
+                              processedSeconds=self.audio_processed,
+                              backlogSeconds=max(0, self.audio_seconds - self.audio_processed))
+                    LOG.info("Completed remote ASR audioSeconds=%.2f firstPartialMs=%s finalDrainMs=%.1f maxBacklogSeconds=%.3f",
+                             self.audio_seconds, round(self.first_partial_ms) if self.first_partial_ms is not None else "none",
+                             (time.monotonic() - self.finish_started) * 1000, self.max_backlog)
+                    return
                 self.commit_kind = "turn"
                 await runtime.send(json.dumps({"type": "input_audio_buffer.commit"}))
                 await asyncio.wait_for(asyncio.shield(reader), self.owner.config.final_timeout)
@@ -216,9 +232,14 @@ class Turn:
                 elif event.kind == "endpoint":
                     self.vad_endpoint = True
             await runtime.send(pcm)
-            if events and self.vad_endpoint:
-                self.emit("endpoint", text=self.text, endpointSource="silero")
-                LOG.info("Acoustic EOS detected source=silero silenceMs=%s", self.owner.config.vad_silence_ms)
+            silero = bool(events) and self.vad_endpoint
+            stable = (self.vad is not None and not self.vad_endpoint and self.text
+                      and self.audio_processed - self.text_changed_at >= STABLE_ENDPOINT_SECONDS)
+            if silero or stable:
+                self.vad_endpoint = True
+                self.endpoint_source = "silero" if silero else "asr_stable"
+                self.emit("endpoint", text=self.text, endpointSource=self.endpoint_source)
+                LOG.info("Acoustic EOS detected source=%s silenceMs=%s", self.endpoint_source, self.owner.config.vad_silence_ms)
                 # Flush residual ASR immediately, without waiting for its next large chunk.
                 # This commits one acoustic segment; incomplete robot commands may continue.
                 self.commit_kind = "segment"
@@ -237,6 +258,11 @@ class Turn:
             if kind == DELTA:
                 delta = event.get("delta", "")
                 if delta:
+                    self.text_changed_at = self.audio_processed
+                    if self.vad_endpoint and self.endpoint_source == "asr_stable" and self.commit_kind is None:
+                        # New words after a transcript-stability endpoint: the person is still talking.
+                        self.vad_endpoint = False
+                        self.emit("speech_started", text=self.text, endpointSource="asr_stable")
                     if self.first_partial_ms is None:
                         self.first_partial_ms = (time.monotonic() - self.started_at) * 1000
                     self.partial += delta
@@ -255,7 +281,7 @@ class Turn:
                 if self.commit_kind == "segment":
                     self.commit_kind = None
                     self.emit("endpoint" if self.vad_endpoint else "partial", text=self.text,
-                              endpointSource="silero", **telemetry)
+                              endpointSource=self.endpoint_source, **telemetry)
                     self.commit_ack.set()
                     continue
                 if self.commit_kind != "turn" or not self.finishing:
