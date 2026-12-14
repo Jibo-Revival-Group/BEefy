@@ -131,6 +131,30 @@ public sealed class MusicBrainzFactProviderTests
         Assert.Null(await provider.FindPlayableAsync("busy", "femtanyl"));
     }
 
+    [Fact]
+    public async Task ManyRobotsAtOnce_OnlyTwoWaitInLine_TheRestGiveUpAtOnce()
+    {
+        var requests = 0;
+        var provider = Provider(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return TaylorAlbums;
+        });
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var calls = Enumerable.Range(0, 5).Select(async _ =>
+        {
+            var answer = await provider.AnswerAsync("how many albums does taylor swift have");
+            return (answer, clock.Elapsed);
+        }).ToList();
+        var results = await Task.WhenAll(calls);
+
+        // One request now and one a second later at most; the others answer nothing right away
+        // instead of queueing 3-4 s behind the global one-a-second limit.
+        Assert.InRange(requests, 1, 2);
+        Assert.True(results.Count(r => r.answer is null && r.Elapsed < TimeSpan.FromMilliseconds(500)) >= 3,
+            string.Join(", ", results.Select(r => $"{r.answer ?? "null"}@{r.Elapsed.TotalMilliseconds:0}ms")));
+    }
+
     private static MusicBrainzFactProvider Provider(Func<string, string> body) =>
         new(new HttpClient(new Handler(body)), NullLogger<MusicBrainzFactProvider>.Instance);
 

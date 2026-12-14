@@ -17,8 +17,12 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
     private static readonly TimeSpan PlayTimeout = TimeSpan.FromSeconds(4); // up to two requests, a second apart
 
     // MusicBrainz allows one request a second per client, across every robot this server talks for.
-    private static readonly SemaphoreSlim Pace = new(1, 1);
-    private static DateTime _lastRequestUtc;
+    // Under a rush, waiting in that line costs the robot its reply, so a request whose slot is more than
+    // a second away gives up at once and the caller falls back (next knowledge source, plain YouTube search).
+    // 1.5 s, not 1: a lookup's own second request lands right on the 1 s boundary (timers can wake a hair early).
+    private static readonly object Pace = new();
+    private static DateTime _nextSlotUtc;
+    private static readonly TimeSpan MaxSlotWait = TimeSpan.FromSeconds(1.5);
 
     internal enum Ask { Released, Newest, AlbumCount }
 
@@ -158,17 +162,16 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
     // MusicBrainz often answers "busy" (503) under load; one more paced try usually gets through.
     private async Task<JsonElement> GetAsync(string url, CancellationToken ct, bool retry = true)
     {
-        await Pace.WaitAsync(ct);
-        try
+        TimeSpan wait;
+        lock (Pace)
         {
-            var wait = _lastRequestUtc.AddSeconds(1) - DateTime.UtcNow;
-            if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
-            _lastRequestUtc = DateTime.UtcNow;
+            var now = DateTime.UtcNow;
+            var slot = _nextSlotUtc > now ? _nextSlotUtc : now;
+            wait = slot - now;
+            if (wait > MaxSlotWait) throw new TimeoutException("MusicBrainz request line is full");
+            _nextSlotUtc = slot.AddSeconds(1);
         }
-        finally
-        {
-            Pace.Release();
-        }
+        if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         // MusicBrainz requires "app/version (contact)" and blocks anonymous clients.
