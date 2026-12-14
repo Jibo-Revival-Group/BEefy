@@ -50,7 +50,7 @@ New-Item -ItemType Directory -Force -Path $stagingDirectory | Out-Null
 
 try {
     $sourceFiles = Get-ChildItem -LiteralPath $resolvedCaptureRoot -Recurse -File | Where-Object {
-        $_.Name -eq "capture-index.ndjson" -or
+        $_.Name -like "capture-index*.ndjson" -or
         $_.Name -like "*.events.ndjson" -or
         $_.Name -like "*.flow.json"
     }
@@ -72,7 +72,7 @@ try {
         Copy-Item -LiteralPath $file.FullName -Destination $destinationPath -Force
     }
 
-    $captureIndexFiles = @($sourceFiles | Where-Object { $_.Name -eq "capture-index.ndjson" })
+    $captureIndexFiles = @($sourceFiles | Where-Object { $_.Name -like "capture-index*.ndjson" })
     $eventFiles = @($sourceFiles | Where-Object { $_.Name -like "*.events.ndjson" })
     $fixtureFiles = @($sourceFiles | Where-Object { $_.Name -like "*.flow.json" })
     $fixtureNames = @($fixtureFiles | Sort-Object FullName | ForEach-Object {

@@ -69,7 +69,7 @@ public sealed class FileWebSocketTelemetrySinkTests : IDisposable
         Assert.Equal("LISTEN",
             document.RootElement.GetProperty("steps")[0].GetProperty("expectedReplyTypes")[0].GetString());
 
-        var indexPath = Path.Combine(_captureDirectory, "capture-index.ndjson");
+        var indexPath = Directory.GetFiles(_captureDirectory, "capture-index-*.ndjson").Single();
         var indexEntries = await ReadNdjsonAsync(indexPath);
         Assert.Contains(indexEntries, entry => entry.GetProperty("eventType").GetString() == "connection_opened");
         Assert.Contains(indexEntries, entry => entry.GetProperty("eventType").GetString() == "message_in");
@@ -109,7 +109,7 @@ public sealed class FileWebSocketTelemetrySinkTests : IDisposable
         await sink.RecordOutboundAsync(envelope, session, [new WebSocketReply { Text = """{"type":"LISTEN"}""" }]);
         await sink.RecordConnectionClosedAsync(envelope, session, "test");
 
-        var indexPath = Path.Combine(_captureDirectory, "capture-index.ndjson");
+        var indexPath = Directory.GetFiles(_captureDirectory, "capture-index-*.ndjson").Single();
         var indexEntries = await ReadNdjsonAsync(indexPath);
         var fixtureExport = Assert.Single(indexEntries, entry => entry.GetProperty("eventType").GetString() == "fixture_export");
         var details = fixtureExport.GetProperty("details").GetProperty("details");
@@ -151,7 +151,7 @@ public sealed class FileWebSocketTelemetrySinkTests : IDisposable
             ["attempt"] = 1
         });
 
-        var indexPath = Path.Combine(_captureDirectory, "capture-index.ndjson");
+        var indexPath = Directory.GetFiles(_captureDirectory, "capture-index-*.ndjson").Single();
         var indexEntries = await ReadNdjsonAsync(indexPath);
         var entry = Assert.Single(indexEntries,
             item => item.GetProperty("eventType").GetString() == "early_probe_scheduled");

@@ -24,7 +24,9 @@ internal static class CaptureIndexWriter
 
         var directory = Path.GetFullPath(directoryPath);
         Directory.CreateDirectory(directory);
-        var indexPath = Path.Combine(directory, "capture-index.ndjson");
+        // One index per day, like the events files: a single ever-growing index is always the newest file, so the
+        // folder size cap deleted every events file before it, and RetentionDays could never age it out.
+        var indexPath = Path.Combine(directory, $"capture-index-{DateTimeOffset.UtcNow:yyyyMMdd}.ndjson");
         var payload = new
         {
             capturedUtc = DateTimeOffset.UtcNow,

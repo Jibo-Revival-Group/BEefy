@@ -41,7 +41,7 @@ The `.NET` cloud now supports structured live capture intended for first robot r
 - HTTP request/response event streams written as NDJSON
 - websocket event streams written as NDJSON
 - per-session websocket fixture export for replay
-- a small `capture-index.ndjson` manifest beside the raw files so group testers can quickly find the session type, operation, raw event file, and export artifacts
+- a small daily `capture-index-yyyyMMdd.ndjson` manifest beside the raw files so group testers can quickly find the session type, operation, raw event file, and export artifacts
 - turn metadata including `transID`, buffered audio counts, finalize attempts, and reply types
 
 Default capture location:
@@ -55,7 +55,7 @@ Artifacts:
 - `websocket/*.events.ndjson`
 - `*.events.ndjson`
 - `websocket/fixtures/*.flow.json`
-- `capture-index.ndjson` entries include an `eventFilePath` detail for HTTP, websocket, and turn records when a raw daily event file backs the index entry
+- `capture-index-yyyyMMdd.ndjson` entries include an `eventFilePath` detail for HTTP, websocket, and turn records when a raw daily event file backs the index entry
 - STT replay fixtures exported from websocket sessions are tagged in the capture index as `stt`, `replay`, and `buffered-audio`, with a short note that they are the header-only or mixed short-burst regression cases to check first
 
 ## Suggested First Hookup Plan
@@ -64,7 +64,7 @@ Artifacts:
 2. Confirm HTTP bootstrap and websocket acceptance with the existing smoke/routing helpers.
 3. Run one or two controlled listen turns with Jibo.
 4. Inspect the captured HTTP and websocket events plus exported websocket fixtures.
-5. Use `capture-index.ndjson` to quickly locate the important sessions and exported fixtures.
+5. Use the `capture-index-*.ndjson` files to quickly locate the important sessions and exported fixtures.
 6. Convert the best captures into sanitized checked-in fixtures and tests.
 7. Keep Node available to compare any surprising turn behavior before changing infrastructure.
 
@@ -89,7 +89,7 @@ Recommended helper:
 
 The bundle includes:
 
-- `capture-index.ndjson`
+- `capture-index-*.ndjson`
 - websocket and HTTP `*.events.ndjson` files
 - exported `*.flow.json` fixtures
 - a small `bundle-manifest.json` with file counts and source metadata

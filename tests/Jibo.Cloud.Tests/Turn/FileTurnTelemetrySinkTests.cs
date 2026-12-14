@@ -59,7 +59,7 @@ public sealed class FileTurnTelemetrySinkTests
 
         await sink.RecordTranscriptError(new InvalidOperationException("boom"), "turn error");
 
-        var indexPath = Path.Combine(directoryPath, "capture-index.ndjson");
+        var indexPath = Directory.GetFiles(directoryPath, "capture-index-*.ndjson").Single();
         var lines = await File.ReadAllLinesAsync(indexPath);
 
         Assert.Contains(lines,

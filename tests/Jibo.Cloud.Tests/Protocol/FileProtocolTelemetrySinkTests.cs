@@ -54,7 +54,7 @@ public sealed class FileProtocolTelemetrySinkTests : IDisposable
 
         var captureFile = Directory.GetFiles(captureDirectory, "*.events.ndjson").Single();
         var contents = await File.ReadAllTextAsync(captureFile);
-        var indexPath = Path.Combine(captureDirectory, "capture-index.ndjson");
+        var indexPath = Directory.GetFiles(captureDirectory, "capture-index-*.ndjson").Single();
         var indexLines = await File.ReadAllLinesAsync(indexPath);
 
         Assert.Contains("Notification_20150505", contents);
