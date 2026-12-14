@@ -2162,21 +2162,15 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Fact]
-    public async Task BuildDecisionAsync_MusicAndMovieFacts_NameTheirSourceAfterWolframMisses()
+    public async Task BuildDecisionAsync_MusicFacts_NameMusicBrainzAfterWolframMisses()
     {
         var notFound = new StubKnowledgeSearchService(KnowledgeSearchResult.NotFound(SearchBackendKind.Wolfram));
         const string question = "how many albums does taylor swift have";
         var turn = new TurnContext { RawTranscript = question, NormalizedTranscript = question };
 
         var music = await CreateService(knowledgeSearchService: notFound,
-            musicBrainzFactProvider: new StubFactProvider("Taylor Swift has 16 studio albums."),
-            tmdbFactProvider: new StubFactProvider("wrong")).BuildDecisionAsync(turn);
+            musicBrainzFactProvider: new StubFactProvider("Taylor Swift has 16 studio albums.")).BuildDecisionAsync(turn);
         Assert.Equal("According to music brains. Taylor Swift has 16 studio albums.", music.ReplyText);
-
-        var movie = await CreateService(knowledgeSearchService: notFound,
-            musicBrainzFactProvider: new StubFactProvider(null),
-            tmdbFactProvider: new StubFactProvider("Jaws was directed by Steven Spielberg.")).BuildDecisionAsync(turn);
-        Assert.Equal("According to the movie database. Jaws was directed by Steven Spielberg.", movie.ReplyText);
     }
 
     [Fact]
@@ -6865,8 +6859,7 @@ public sealed class JiboInteractionServiceTests
         IJiboRandomizer? randomizer = null,
         IUserIntegrationStore? userIntegrationStore = null,
         INearbyPlaceProvider? nearbyPlaceProvider = null,
-        IMusicBrainzFactProvider? musicBrainzFactProvider = null,
-        ITmdbFactProvider? tmdbFactProvider = null)
+        IMusicBrainzFactProvider? musicBrainzFactProvider = null)
     {
         return new JiboInteractionService(
             new JiboExperienceContentCache(contentRepository ?? new InMemoryJiboExperienceContentRepository()),
@@ -6886,8 +6879,7 @@ public sealed class JiboInteractionServiceTests
             cloudStateStore,
             userIntegrationStore: userIntegrationStore,
             nearbyPlaceProvider: nearbyPlaceProvider,
-            musicBrainzFactProvider: musicBrainzFactProvider,
-            tmdbFactProvider: tmdbFactProvider);
+            musicBrainzFactProvider: musicBrainzFactProvider);
     }
 
     private sealed class StubNearbyPlaceProvider : INearbyPlaceProvider
@@ -6900,7 +6892,7 @@ public sealed class JiboInteractionServiceTests
                 : null);
     }
 
-    private sealed class StubFactProvider(string? answer) : IMusicBrainzFactProvider, ITmdbFactProvider
+    private sealed class StubFactProvider(string? answer) : IMusicBrainzFactProvider
     {
         public Task<string?> AnswerAsync(string question, CancellationToken cancellationToken = default) =>
             Task.FromResult(answer);

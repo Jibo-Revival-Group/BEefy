@@ -144,9 +144,6 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient<IWikidataFactProvider, WikidataFactProvider>();
         services.AddHttpClient<INearbyPlaceProvider, TomTomNearbyPlaceProvider>();
         services.AddHttpClient<IMusicBrainzFactProvider, MusicBrainzFactProvider>();
-        var tmdbApiKey = configuration?["OpenJibo:Tmdb:ApiKey"] ?? Environment.GetEnvironmentVariable("OPENJIBO_TMDB_API_KEY");
-        services.AddHttpClient<ITmdbFactProvider, TmdbFactProvider>((http, provider) => new TmdbFactProvider(
-            http, provider.GetRequiredService<ILogger<TmdbFactProvider>>(), tmdbApiKey));
         services.AddHttpClient<WolframAlphaSearchProvider>();
         services.AddHttpClient<OllamaSearchProvider>();
         services.AddHttpClient<ChatGptSearchProvider>();

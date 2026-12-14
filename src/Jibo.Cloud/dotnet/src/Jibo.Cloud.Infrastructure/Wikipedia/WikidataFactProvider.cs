@@ -69,7 +69,7 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
     private static Regex Q(string pattern) =>
         new($"^{pattern}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    // Lowercase, no punctuation or "hey jibo, can you tell me"; shared by the MusicBrainz and TMDB providers.
+    // Lowercase, no punctuation or "hey jibo, can you tell me"; shared by the MusicBrainz and Wikipedia search.
     internal static string NormalizeQuestion(string question)
     {
         var text = Regex.Replace(question.ToLowerInvariant(), @"[?.!,]", " ");

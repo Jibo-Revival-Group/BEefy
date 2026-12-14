@@ -88,15 +88,11 @@ public sealed partial class JiboInteractionService
             return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
                 KnowledgeSearchSpokenReplyFormatter.FormatReply(fact, SearchBackendKind.Wikipedia));
 
-        // Music and movie facts Wikidata misses; each provider only claims questions its own patterns match.
+        // Music facts Wikidata misses; MusicBrainz only claims questions its own patterns match.
         if (!skipKnowledgeSearch && musicBrainzFactProvider is not null &&
             await musicBrainzFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } music)
             return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
                 KnowledgeSearchSpokenReplyFormatter.FormatReply(music, SearchBackendKind.MusicBrainz));
-        if (!skipKnowledgeSearch && tmdbFactProvider is not null &&
-            await tmdbFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } movie)
-            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
-                KnowledgeSearchSpokenReplyFormatter.FormatReply(movie, SearchBackendKind.Tmdb));
         // Last resort, like Wolfram: Wikipedia's full-text search for any question, however it starts.
         if (!skipKnowledgeSearch && wikipediaSummaryProvider is not null &&
             await wikipediaSummaryProvider.SearchAnswerAsync(transcript, cancellationToken) is { Length: > 0 } article)

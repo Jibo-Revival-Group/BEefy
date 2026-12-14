@@ -7,6 +7,5 @@ public enum SearchBackendKind
     Ollama,
     ChatGPT,
     Wikipedia,
-    MusicBrainz,
-    Tmdb
+    MusicBrainz
 }
