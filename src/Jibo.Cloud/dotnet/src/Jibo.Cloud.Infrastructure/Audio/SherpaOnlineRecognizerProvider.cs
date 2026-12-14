@@ -124,10 +124,23 @@ public sealed class SherpaOnlineRecognizerProvider : IDisposable
             _recognizer.Dispose();
             _recognizer = null;
             _recognizerDirectory = null;
+            ReturnFreedNativeMemory();
             _logger.LogInformation("Released idle local Sherpa model from memory.");
             return true;
         }
     }
+
+    // glibc keeps the freed model in its malloc arenas, so every reload added ~100+ MB that was never
+    // given back (prod was OOM-killed at ~1.5 GB, most of it freed-but-held arena pages); trim returns it.
+    private static void ReturnFreedNativeMemory()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        try { malloc_trim(0); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { } // musl has no malloc_trim
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern int malloc_trim(nuint pad);
 
     private OnlineRecognizer CreateRecognizer(
         SherpaModelLocator.ModelPaths model,
