@@ -70,6 +70,13 @@ public sealed partial class JiboInteractionService
         if (willSearch)
             await EnsureSearchThinkingPreludeAsync(cancellationToken);
 
+        // Zane's order for general questions: Wikidata, then Wolfram, then Wikipedia. Wikidata only claims questions
+        // its patterns match; spoken as Wikipedia, Wikidata's home.
+        if (!skipKnowledgeSearch && wikidataFactProvider is not null &&
+            await wikidataFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } fact)
+            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
+                KnowledgeSearchSpokenReplyFormatter.FormatReply(fact, SearchBackendKind.Wikipedia));
+
         var wikipediaLookup = skipKnowledgeSearch || searchFirst
             ? null
             : await TryLookupWikipediaAsync(transcript, cancellationToken);
@@ -81,12 +88,6 @@ public sealed partial class JiboInteractionService
             : await TryBuildKnowledgeSearchDecisionAsync(transcript, turn, cancellationToken);
         if (IsKnowledgeSearchFound(searchDecision))
             return searchDecision!;
-
-        // Simple facts Wolfram misses ("who wrote ...", "how tall is ..."); spoken as Wikipedia, Wikidata's home.
-        if (!skipKnowledgeSearch && wikidataFactProvider is not null &&
-            await wikidataFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } fact)
-            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
-                KnowledgeSearchSpokenReplyFormatter.FormatReply(fact, SearchBackendKind.Wikipedia));
 
         // Music facts Wikidata misses; MusicBrainz only claims questions its own patterns match.
         if (!skipKnowledgeSearch && musicBrainzFactProvider is not null &&
