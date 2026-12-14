@@ -850,7 +850,8 @@ public sealed class WebSocketTurnFinalizationService(
         if (!ShouldAutoFinalize(session) && !ShouldEarlyFinalizeBufferedAudio(session)) return [];
 
         turnState.LastAutoFinalizeAttemptUtc = DateTimeOffset.UtcNow;
-        logger.LogInformation(
+        // While a finalize runs, every 50 ms tick lands here and is turned away below; log the attempt once.
+        logger.Log(turnState.FinalizationInProgress ? LogLevel.Debug : LogLevel.Information,
             "Turn socket-idle watchdog finalizing session={SessionId} transId={TransId} bufferedBytes={BufferedBytes} bufferedChunks={BufferedChunks}",
             session.SessionId,
             turnState.TransId,
@@ -2721,8 +2722,18 @@ public sealed class WebSocketTurnFinalizationService(
         if (listenAge < AutoFinalizeNoAudioListenAge)
             return false;
 
-        return pageCounts.AudioBearingPageCount < AutoFinalizeMinBufferedAudioPages;
+        return pageCounts.AudioBearingPageCount < AutoFinalizeMinBufferedAudioPages ||
+               HasHeardNoWords(turnState, listenAge);
     }
+
+    // Room noise with no words at all held a listen to the robot's 20 s limit; the robot gave up first, got no
+    // reply and often re-opened the same listen (prod Nov-Dec 2026: ~6% of listens, ~30% of those on local fallback ASR).
+    // Stock Jibo ends a listen with no speech after its 2-3 s sosTimeout; this waits 9 s, or longer if the robot asks.
+    private static bool HasHeardNoWords(WebSocketTurnState turnState, TimeSpan listenAge) =>
+        listenAge >= (turnState.ListenSosTimeout ?? TimeSpan.Zero) &&
+        !turnState.FinalizationInProgress &&
+        turnState.IncrementalSttSession is { IsAvailable: true } stt &&
+        string.IsNullOrWhiteSpace(stt.PartialText);
 
     private static bool ShouldEarlyFinalizeFromTranscriptHint(WebSocketTurnState turnState)
     {

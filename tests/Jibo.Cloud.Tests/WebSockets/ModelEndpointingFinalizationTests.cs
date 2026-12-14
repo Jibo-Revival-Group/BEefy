@@ -313,6 +313,63 @@ public sealed class ModelEndpointingFinalizationTests
         Assert.InRange(fake.TranscribeCount, 1, 7);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WordlessListen_ClosesAsNoInputLongBeforeTheSpeechLimit(bool remoteVad)
+    {
+        // Prod: a yes/no listen in a noisy room got audio but no words for 20 s; the robot gave up at ~24 s with
+        // no reply and re-opened the same listen, five times in a row.
+        var fake = new FakeIncrementalSttSession { PartialText = "", AllowAudioGapEndpointing = !remoteVad };
+        var (session, replies, elapsed) = await RunNoisyListen(fake, ["shared/yes_no", "globals/global_commands_launch"],
+            TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(12));
+
+        using var listen = JsonDocument.Parse(replies.First(reply => reply.Text!.Contains("\"LISTEN\"")).Text!);
+        Assert.Equal("SOS_TIMEOUT", listen.RootElement.GetProperty("data").GetProperty("asr").GetProperty("annotation").GetString());
+        Assert.InRange(elapsed, TimeSpan.FromSeconds(9), TimeSpan.FromSeconds(10));
+        Assert.False(session.TurnState.AwaitingTurnCompletion);
+    }
+
+    [Fact]
+    public async Task WordlessListen_WaitsAsLongAsTheRobotAsksForSpeechToStart()
+    {
+        // Agent Mode asks for a 60 s start-of-speech wait; a quiet thinker must not be cut off at 9 s.
+        var fake = new FakeIncrementalSttSession { PartialText = "", AllowAudioGapEndpointing = false };
+        var (session, replies, _) = await RunNoisyListen(fake, [AgentModeRouting.ConversationRule],
+            TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(12));
+
+        Assert.Empty(replies);
+        Assert.True(session.TurnState.AwaitingTurnCompletion);
+    }
+
+    private static async Task<(CloudSession, IReadOnlyList<WebSocketReply>, TimeSpan)> RunNoisyListen(
+        FakeIncrementalSttSession fake, string[] rules, TimeSpan sosTimeout, TimeSpan limit)
+    {
+        var service = CreateService(fake, out _);
+        var session = CreateArmedSession(fake);
+        var turnState = session.TurnState;
+        turnState.ListenHotphrase = false;
+        turnState.ListenRules = rules;
+        turnState.ListenSosTimeout = sosTimeout;
+        turnState.ListenMaxSpeechTimeout = TimeSpan.FromSeconds(45);
+        var envelope = new WebSocketMessageEnvelope
+        {
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Text = """{"type":"IDLE"}"""
+        };
+        var step = TimeSpan.FromMilliseconds(100);
+        var elapsed = TimeSpan.Zero;
+        IReadOnlyList<WebSocketReply> replies = [];
+        while (replies.Count == 0 && elapsed < limit)
+        {
+            elapsed += step;
+            turnState.FirstAudioReceivedUtc = DateTimeOffset.UtcNow - elapsed;
+            turnState.LastAudioReceivedUtc = DateTimeOffset.UtcNow;
+            if (turnState.LastAutoFinalizeAttemptUtc is { } last) turnState.LastAutoFinalizeAttemptUtc = last - step;
+            replies = await service.HandleIdleAsync(session, envelope);
+        }
+        return (session, replies, elapsed);
+    }
+
     private static string? Transcribed(FakeIncrementalSttSession? incremental)
     {
         if (incremental is not null) incremental.TranscribeCount++;

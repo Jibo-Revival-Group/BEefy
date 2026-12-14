@@ -72,6 +72,8 @@ public sealed class WebSocketTurnState
         return Interlocked.CompareExchange(ref _finalizationInProgress, 1, 0) == 0;
     }
 
+    public bool FinalizationInProgress => Volatile.Read(ref _finalizationInProgress) == 1;
+
     public void EndFinalization()
     {
         Volatile.Write(ref _finalizationInProgress, 0);
