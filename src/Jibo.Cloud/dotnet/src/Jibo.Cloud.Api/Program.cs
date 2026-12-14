@@ -55,7 +55,10 @@ builder.Host.UseSerilog((context, _, loggerConfiguration) =>
         .WriteTo.File(
             Path.Combine(logDirectory, logFileName),
             rollingInterval: RollingInterval.Day,
-            retainedFileCountLimit: 14,
+            // hard cap 20 x 30 MB = 600 MB whatever the traffic; history drops below 14 days under heavy load
+            retainedFileCountLimit: 20,
+            fileSizeLimitBytes: 30 * 1024 * 1024,
+            rollOnFileSizeLimit: true,
             shared: true,
             restrictedToMinimumLevel: minimumLevel,
             outputTemplate:
