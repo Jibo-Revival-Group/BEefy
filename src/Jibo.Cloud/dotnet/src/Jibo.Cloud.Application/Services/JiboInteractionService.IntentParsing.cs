@@ -1915,20 +1915,22 @@ public sealed partial class JiboInteractionService
         string Theme,
         string SpokenLine);
 
-    // Store skills by the name people say ("open pomodoro", "start the metronome", "run hidden skills").
-    // BEacon-only places (themes, the Store) get a pointer to BEacon instead.
-    private static readonly (string[] Names, string Target)[] OpenableSkills =
+    // Store skills by the name people say ("open pomodoro", "start the metronome", "run hidden skills"), with their
+    // Store name (null for built-ins). BEacon-only places (themes, the Store) get a pointer to BEacon instead.
+    private static readonly (string[] Names, string Target, string? StoreName)[] OpenableSkills =
     [
-        (["pomodoro", "pomodoro timer", "focus timer"], "@be/pomodoro"),
-        (["metronome"], "@be/metronome"),
-        (["sound machine", "soundmachine", "white noise", "sleep sounds"], "@be/soundmachine"),
-        (["tamagotchi", "my pet", "virtual pet"], "@be/tamagotchi"),
-        (["jibotube", "jibo tube", "jebo tube", "jivo tube", "jibu tube", "jibo tv"], "@be/jibotube"),
+        (["pomodoro", "pomodoro timer", "focus timer"], "@be/pomodoro", "Pomodoro"),
+        (["metronome"], "@be/metronome", "Metronome"),
+        (["sound machine", "soundmachine", "white noise", "sleep sounds"], "@be/soundmachine", "Sound Machine"),
+        (["tamagotchi", "my pet", "virtual pet"], "@be/tamagotchi", "Tamagotchi"),
+        (["jibotube", "jibo tube", "jebo tube", "jivo tube", "jibu tube", "jibo tv"], "@be/jibotube", "JiboTube Pro"),
         // Jukebox was folded into the Music player.
-        (["jukebox", "jute parts", "juke box", "music player"], "@be/music"),
-        (["hidden skills", "hidden skills skill"], "@be/hiddenskills"),
-        (["still alive"], "@be/stillalive"),
-        (["themes", "the themes", "theme store", "the theme store", "store", "the store", "skill store", "the skill store"], "beacon")
+        (["jukebox", "jute parts", "juke box", "music player"], "@be/music", null),
+        (["hidden skills", "hidden skills skill"], "@be/hiddenskills", "Hidden Skills"),
+        (["still alive"], "@be/stillalive", "Still Alive"),
+        // Recipes moved out of BEam into the Store.
+        (["recipe", "recipes", "all recipes", "cooking"], "@be/recipe", "Recipes"),
+        (["themes", "the themes", "theme store", "the theme store", "store", "the store", "skill store", "the skill store"], "beacon", null)
     ];
 
     private static readonly Regex OpenSkillPattern = new(
@@ -1950,21 +1952,48 @@ public sealed partial class JiboInteractionService
         var match = OpenSkillPattern.Match(TranscriptTextNormalizer.NormalizeLooseText(loweredTranscript));
         if (!match.Success) return null;
         var name = match.Groups["name"].Value;
-        foreach (var (names, target) in OpenableSkills)
+        foreach (var (names, target, _) in OpenableSkills)
             if (names.Contains(name, StringComparer.Ordinal)) return target;
         return null;
     }
 
-    private static JiboInteractionDecision BuildOpenSkillDecision(string loweredTranscript)
+    private static JiboInteractionDecision BuildOpenSkillDecision(TurnContext turn, string loweredTranscript)
     {
         var target = TryResolveSkillToOpen(loweredTranscript);
         if (target is null or "beacon")
             return new JiboInteractionDecision("open_skill",
                 "Themes and the Store are in beacon, at portal dot five ex one dot com.");
+        // Newer BEam lists its installed Store skills in CONTEXT (runtime.skills); older robots send none and just try.
+        var storeName = OpenableSkills.FirstOrDefault(s => s.Target == target).StoreName; // null for Pac-Man (not in the Store)
+        if (storeName is not null && InstalledStoreSkills(turn) is { } installed && !installed.Contains(target))
+            return new JiboInteractionDecision("open_skill",
+                $"I don't have {storeName} yet. You can get it from the Store in beacon, at portal dot five ex one dot com.");
         return new JiboInteractionDecision("open_skill", string.Empty, target,
             new Dictionary<string, object?>
             {
                 ["skillId"] = target, ["nativeLaunch"] = true, ["localIntent"] = "menu"
             });
+    }
+
+    // The robot's installed Store skills (CONTEXT runtime.skills, package names), or null when it doesn't say.
+    internal static IReadOnlySet<string>? InstalledStoreSkills(TurnContext turn)
+    {
+        if (!turn.Attributes.TryGetValue("context", out var context) || string.IsNullOrWhiteSpace(context?.ToString())) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(context.ToString()!);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            var data = root.TryGetProperty("data", out var nested) && nested.ValueKind == JsonValueKind.Object ? nested : root;
+            return data.TryGetProperty("runtime", out var runtime) && runtime.ValueKind == JsonValueKind.Object &&
+                   runtime.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Array
+                ? skills.EnumerateArray().Where(static s => s.ValueKind == JsonValueKind.String)
+                    .Select(static s => s.GetString()!).ToHashSet(StringComparer.Ordinal)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }

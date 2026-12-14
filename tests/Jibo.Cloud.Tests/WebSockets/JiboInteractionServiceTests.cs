@@ -7128,6 +7128,47 @@ public sealed class JiboInteractionServiceTests
         Assert.Contains("beacon", themes.ReplyText);
     }
 
+    [Theory]
+    [InlineData("open recipes")]
+    [InlineData("open the recipe app")]
+    [InlineData("can you open recipes")]
+    [InlineData("start cooking")]
+    [InlineData("launch all recipes please")]
+    public async Task BuildDecisionAsync_OpenRecipes_LaunchesTheStoreSkillWhenInstalledAndPointsToTheStoreWhenNot(string heard)
+    {
+        TurnContext Turn(string? skills) => new()
+        {
+            RawTranscript = heard, NormalizedTranscript = heard,
+            Attributes = skills is null ? new Dictionary<string, object?>()
+                : new Dictionary<string, object?> { ["context"] = "{\"runtime\":{\"skills\":" + skills + "}}" }
+        };
+
+        // Older BEam doesn't list its skills: launch, as for every Store skill.
+        var unknown = await CreateService().BuildDecisionAsync(Turn(null));
+        Assert.Equal("open_skill", unknown.IntentName);
+        Assert.Equal("@be/recipe", unknown.SkillName);
+        var installed = await CreateService().BuildDecisionAsync(Turn("[\"@be/pomodoro\",\"@be/recipe\"]"));
+        Assert.Equal("@be/recipe", installed.SkillName);
+        Assert.Equal(true, installed.SkillPayload!["nativeLaunch"]);
+        Assert.Equal("menu", installed.SkillPayload["localIntent"]);
+        var missing = await CreateService().BuildDecisionAsync(Turn("[\"@be/pomodoro\"]"));
+        Assert.Equal("open_skill", missing.IntentName);
+        Assert.True(string.IsNullOrEmpty(missing.SkillName));
+        Assert.Equal("I don't have Recipes yet. You can get it from the Store in beacon, at portal dot five ex one dot com.", missing.ReplyText);
+    }
+
+    [Fact]
+    public async Task BuildDecisionAsync_OpenBuiltInSkill_LaunchesEvenWhenTheRobotListsNoStoreSkills()
+    {
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "open jukebox", NormalizedTranscript = "open jukebox",
+            Attributes = new Dictionary<string, object?> { ["context"] = "{\"runtime\":{\"skills\":[]}}" }
+        });
+
+        Assert.Equal("@be/music", decision.SkillName);
+    }
+
     [Fact]
     public async Task BuildDecisionAsync_CalendarForADay_AsksTheProviderForThatDayAndSaysIt()
     {

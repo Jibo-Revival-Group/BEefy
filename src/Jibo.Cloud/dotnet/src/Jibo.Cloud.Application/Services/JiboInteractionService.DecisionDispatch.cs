@@ -538,7 +538,7 @@ public sealed partial class JiboInteractionService
             "server_info" => new JiboInteractionDecision("server_info", "I'm connected to five ex one."),
             "software_version" => new JiboInteractionDecision("software_version",
                 "You can see my software version in beacon, on the Status tab, at portal dot five ex one dot com."),
-            "open_skill" => BuildOpenSkillDecision(lowered),
+            "open_skill" => BuildOpenSkillDecision(turn, lowered),
             "add_person_help" => new JiboInteractionDecision("add_person_help",
                 "You can manage Jibo on beacon, available at portal dot five ex one dot com."),
             "robot_flavor" => BuildRobotFlavorDecision(turn),
