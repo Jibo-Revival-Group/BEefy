@@ -107,6 +107,21 @@ public sealed class MusicInteractionServiceTests
         Assert.Equal(url, entities.TryGetProperty("url", out var sent) ? sent.GetString() : null);
     }
 
+    // "Shuffle my music" lands where "play some music" does; the robot plays the owner's Plex there when it's linked.
+    [Theory]
+    [InlineData("play some music")]
+    [InlineData("shuffle my music")]
+    public async Task AnyMusic_GoesToTheRobotsMusicLaunch(string text)
+    {
+        var turn = Turn(text);
+        var plan = await new DemoConversationBroker(Service()).HandleTurnAsync(turn);
+        var listen = ResponsePlanToSocketMessagesMapper.Map(plan, turn, new CloudSession(), false)
+            .Select(message => JsonDocument.Parse(message.Text).RootElement.Clone())
+            .Single(message => message.GetProperty("type").GetString() == "LISTEN").GetProperty("data");
+        Assert.Equal("@be/radio", listen.GetProperty("match").GetProperty("skillID").GetString());
+        Assert.Equal("play", listen.GetProperty("nlu").GetProperty("intent").GetString());
+    }
+
     [Theory]
     [InlineData("play the radio", "radio")]
     [InlineData("play circuit saver", "launchGame")]

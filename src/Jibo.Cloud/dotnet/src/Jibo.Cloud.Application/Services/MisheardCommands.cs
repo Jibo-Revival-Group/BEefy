@@ -25,6 +25,8 @@ public static class MisheardCommands
         (Rx(@"^lay (?<rest>(?:a|some|the|me|my|music) ?.*)$"), "play ${rest}"),
         (Rx(@"^pleadel (?<rest>.+)$"), "play adele ${rest}"),
         (Rx(@"^make (?:some )?music$"), "play some music"),
+        // "shuffle my music" was chitchat; send it where "play some music" goes (the robot plays the owner's Plex there when linked).
+        (Rx(@"^shuffle (?:(?:my|some|all|the|of) )*(?:music|songs)$"), "play some music"),
         // time: "the time is it", "but time is it", "where time is it", "why is the time", "was the time"
         (Rx(@"^(?:(?:the|but|where|was|what) )?time is(?: it)?$"), "what time is it"),
         (Rx(@"^(?:(?:why|where|was) is the time(?: \w+)?|was the time)$"), "what time is it"),

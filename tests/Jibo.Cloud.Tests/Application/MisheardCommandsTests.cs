@@ -7,6 +7,8 @@ namespace Jibo.Cloud.Tests.Application;
 public sealed class MisheardCommandsTests
 {
     [Theory]
+    [InlineData("shuffle my music", "play some music")]
+    [InlineData("shuffle all of my songs", "play some music")]
     [InlineData("search for monsters", "look for monsters")]
     [InlineData("book for monsters", "look for monsters")]
     [InlineData("hook for monsters", "look for monsters")]
@@ -71,6 +73,7 @@ public sealed class MisheardCommandsTests
     [InlineData("open the door")]
     [InlineData("are you still alive")]
     [InlineData("i love daisy")]
+    [InlineData("shuffle the cards")]
     public void Repair_LeavesRealRequestsAlone(string transcript)
     {
         Assert.Null(MisheardCommands.Repair(transcript));
