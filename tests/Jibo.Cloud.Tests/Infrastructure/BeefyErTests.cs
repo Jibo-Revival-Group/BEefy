@@ -639,15 +639,16 @@ public sealed class BeefyErTests
     public async Task WorkerRepliesKeepALongTurnAlive()
     {
         var options = Options();
-        options.StallTimeout = TimeSpan.FromMilliseconds(60);
+        // 100 ms between replies against a 400 ms stall leaves room for a busy test host; 600 ms in all > the stall.
+        options.StallTimeout = TimeSpan.FromMilliseconds(400);
         await using var worker = await Harness.Connect(options);
         await worker.Ready();
         var remote = await worker.Create();
         await worker.Socket.ReadJson("start");
         Assert.True(remote.SendPcm(new float[1600]));
-        for (var i = 0; i < 5; i++)
+        for (var i = 0; i < 6; i++)
         {
-            await Task.Delay(30);
+            await Task.Delay(100);
             worker.Result(remote, "progress", "", sequence: 1);
             Assert.False(remote.Failed);
         }
