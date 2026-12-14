@@ -258,8 +258,8 @@ public sealed class JevNluClassifierTests
             await Task.Delay(Timeout.Infinite, token);
             return Response("{}");
         });
-        Assert.Null(await Client(handler, new JevNluOptions { Enabled = true, ApiKey = "test-key", TimeoutMs = 20 }, metrics.Object)
-            .ClassifyAsync("hello"));
+        Assert.Null(await Client(handler, new JevNluOptions { Enabled = true, ApiKey = "test-key", TimeoutMs = 20 }, metrics.Object,
+            TimeProvider.System).ClassifyAsync("hello"));
         metrics.Verify(m => m.TurnPhaseCompleted("nlu", "timeout", It.Is<double>(value => value >= 0)), Times.Once);
         Assert.True(handler.Calls > 0);
     }
@@ -415,7 +415,7 @@ public sealed class JevNluClassifierTests
             { message = "Choice accepts at most 255 options: test-key; hello; sk-or-othersecret\n" } }))
         }));
         var classifier = new JevNluClassifier(new HttpClient(handler), new JevNluOptions
-        { Enabled = true, ApiKey = "test-key" }, logs.Object);
+        { Enabled = true, ApiKey = "test-key" }, logs.Object, timeProvider: new ManualClock());
         Assert.Null(await classifier.ClassifyAsync("hello"));
         var messages = logs.Invocations.Where(i => i.Method.Name == "Log")
             .Select(i => i.Arguments[2].ToString()).ToArray();
@@ -442,13 +442,21 @@ public sealed class JevNluClassifierTests
     private static JevNluClassifier Client(Handler handler, JevNluOptions? options = null, ITransportMetrics? metrics = null,
         TimeProvider? timeProvider = null) =>
         new(new HttpClient(handler), options ?? new JevNluOptions { Enabled = true, ApiKey = "test-key" },
-            NullLogger<JevNluClassifier>.Instance, metrics, timeProvider);
+            NullLogger<JevNluClassifier>.Instance, metrics, timeProvider ?? new ManualClock());
     private sealed class ManualClock : TimeProvider
     {
         private long _timestamp;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => _timestamp;
         public void Advance(TimeSpan duration) => _timestamp += duration.Ticks;
+        // The 1 s request deadline must not fire on a busy test host; only the timeout test uses real time.
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new NeverTimer();
+    }
+    private sealed class NeverTimer : ITimer
+    {
+        public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => default;
     }
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {

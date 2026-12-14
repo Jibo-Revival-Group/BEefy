@@ -64,8 +64,8 @@ public sealed class JevNluClassifier(HttpClient http, JevNluOptions options,
                 outcome = "cache_hit";
                 return cached;
             }
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(options.TimeoutMs);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(options.TimeoutMs), _clock);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             var batches = BuildQuestionBatches(transcript);
             if (batches is null) { outcome = "input_too_large"; return null; }
             var results = await Task.WhenAll(batches.Select(batch => EvaluateBatchAsync(transcript, batch, deadline.Token)));
