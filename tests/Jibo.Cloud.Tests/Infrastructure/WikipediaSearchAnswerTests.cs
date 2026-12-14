@@ -9,7 +9,8 @@ public sealed class WikipediaSearchAnswerTests
 {
     [Theory]
     [InlineData("when is the next Spaceballs?", "spaceballs")]
-    [InlineData("hey jibo, can you tell me how deep is the Mariana Trench", "deep mariana trench")]
+    [InlineData("hey jibo, can you tell me how deep is the Mariana Trench", "mariana trench")]
+    [InlineData("how long did apple sell the emac for", "apple sell emac")]
     [InlineData("what's Denver's elevation", "denver elevation")]
     public void SearchWords_DropQuestionAndFillerWords(string question, string words) =>
         Assert.Equal(words, string.Join(' ', WikipediaSummaryProvider.SearchWords(question)!));

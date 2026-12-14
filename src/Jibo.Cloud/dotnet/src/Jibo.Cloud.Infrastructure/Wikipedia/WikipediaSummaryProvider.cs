@@ -82,7 +82,8 @@ public sealed class WikipediaSummaryProvider(
             .Split(' ', StringSplitOptions.RemoveEmptyEntries);
         // A lead paragraph doesn't explain "why"; "why is the sky blue" found the colour Sky blue.
         if (words.Length == 0 || words[0] == "why" || words.Any(JiboWords.Contains)) return null;
-        var kept = words.Where(w => !StopWords.Contains(w)).ToArray();
+        // "how long/old/far ..." asks for a measure; searching "long" found Apple displays instead of the eMac.
+        var kept = words.Where((w, i) => !StopWords.Contains(w) && !(i == 1 && words[0] == "how")).ToArray();
         return kept.Length == 0 ? null : kept;
     }
 
