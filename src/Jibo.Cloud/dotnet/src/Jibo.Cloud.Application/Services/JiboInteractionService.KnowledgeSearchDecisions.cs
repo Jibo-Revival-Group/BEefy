@@ -97,6 +97,11 @@ public sealed partial class JiboInteractionService
             await tmdbFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } movie)
             return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
                 KnowledgeSearchSpokenReplyFormatter.FormatReply(movie, SearchBackendKind.Tmdb));
+        // Last resort, like Wolfram: Wikipedia's full-text search for any question, however it starts.
+        if (!skipKnowledgeSearch && wikipediaSummaryProvider is not null &&
+            await wikipediaSummaryProvider.SearchAnswerAsync(transcript, cancellationToken) is { Length: > 0 } article)
+            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
+                KnowledgeSearchSpokenReplyFormatter.FormatReply(article, SearchBackendKind.Wikipedia));
 
         if (isWhoWhatLookup)
         {

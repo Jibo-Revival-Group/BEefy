@@ -42,11 +42,25 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
         (Q(@"(?:how big is|what is the area of) (?<s>.+)"), "P2046", "{s} covers {v}.")
     ];
 
+    // Any other "the <property> of <subject>" shape: the property is looked up by its English label or alias.
+    private static readonly Regex[] GenericRules =
+    [
+        Q(@"what (?:is|are|was) the (?<p>[a-z ]+?) of (?<s>.+)"),
+        Q(@"(?:what (?:is|are|was) )?(?<s>[^']+?)'s (?<p>[a-z ]+)"),
+        Q(@"how (?<p>deep|long|wide|heavy|hot|cold|far|fast) is (?<s>.+)")
+    ];
+
+    private static readonly Dictionary<string, string> AdjectiveProperties = new()
+    {
+        ["deep"] = "depth", ["long"] = "length", ["wide"] = "width", ["heavy"] = "mass",
+        ["hot"] = "temperature", ["cold"] = "temperature", ["far"] = "distance", ["fast"] = "speed"
+    };
+
     // Units Wikidata uses most for these properties; others fall back to the unit's own English name.
     private static readonly Dictionary<string, string> UnitNames = new()
     {
         ["Q11573"] = "meters", ["Q174728"] = "centimeters", ["Q828224"] = "kilometers", ["Q3710"] = "feet",
-        ["Q712226"] = "square kilometers", ["Q25343"] = "square meters", ["Q11570"] = "kilograms"
+        ["Q712226"] = "square kilometers", ["Q25343"] = "square meters", ["Q11570"] = "kilograms", ["Q25267"] = "degrees Celsius"
     };
 
     internal static readonly HashSet<string> NotSubjects =
@@ -84,6 +98,18 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
             return (subject, property, answer, m.Groups["verb"].Value);
         }
 
+        foreach (var rx in GenericRules)
+        {
+            var m = rx.Match(text);
+            if (!m.Success) continue;
+            var subject = m.Groups["s"].Value.Trim();
+            var label = AdjectiveProperties.GetValueOrDefault(m.Groups["p"].Value, m.Groups["p"].Value).Trim();
+            if (subject.Length < 2 || label.Length < 2 || NotSubjects.Contains(subject) || subject.StartsWith("your ", StringComparison.Ordinal))
+                return null;
+            // "?label" = a property still to look up by name.
+            return (subject, "?" + label, "{s}'s " + label + " is {v}.", "");
+        }
+
         return null;
     }
 
@@ -99,10 +125,18 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
                 return null;
             var id = hits[0].GetProperty("id").GetString()!;
             var name = hits[0].TryGetProperty("label", out var label) ? label.GetString()! : q.Subject;
+            var property = q.Property;
+            if (property.StartsWith('?'))
+            {
+                var found = await GetAsync($"{Api}&action=wbsearchentities&language=en&type=property&limit=1&search={Uri.EscapeDataString(property[1..])}", cts.Token);
+                if (found.GetProperty("search") is not { ValueKind: JsonValueKind.Array } props || props.GetArrayLength() == 0)
+                    return null;
+                property = props[0].GetProperty("id").GetString()!;
+            }
 
-            var value = q.Property == "age"
+            var value = property == "age"
                 ? await AgeAsync(id, cts.Token)
-                : await ValueAsync(id, q.Property, cts.Token);
+                : await ValueAsync(id, property, cts.Token);
             if (string.IsNullOrWhiteSpace(value)) return null;
             // A full date reads "on April 1, 1976"; a month or year reads "in 1976".
             // The feet/miles part goes last: "330 meters tall, or about 1,083 feet."
@@ -178,6 +212,7 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
         }
 
         if (feet >= 10) return $", or about {Math.Round(feet).ToString("#,0", CultureInfo.InvariantCulture)} feet";
+        if (unit == "Q25267") return $", or about {Math.Round(amount * 9 / 5 + 32).ToString("#,0", CultureInfo.InvariantCulture)} degrees Fahrenheit";
         if (unit == "Q712226") return $", or about {(Math.Round(amount * 0.386102m / 100) * 100).ToString("#,0", CultureInfo.InvariantCulture)} square miles";
         return "";
     }

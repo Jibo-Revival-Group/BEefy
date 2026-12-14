@@ -23,6 +23,40 @@ public sealed class WikidataFactProviderTests
     }
 
     [Theory]
+    [InlineData("what is the boiling point of water", "water", "?boiling point")]
+    [InlineData("what's the elevation of Denver?", "denver", "?elevation")]
+    [InlineData("what is Paris's population", "paris", "?population")]
+    [InlineData("how deep is the Mariana Trench", "the mariana trench", "?depth")]
+    public void Parse_GenericShapes_LookUpThePropertyByName(string question, string subject, string property)
+    {
+        var parsed = WikidataFactProvider.Parse(question);
+        Assert.NotNull(parsed);
+        Assert.Equal(subject, parsed!.Value.Subject);
+        Assert.Equal(property, parsed.Value.Property);
+    }
+
+    [Theory]
+    [InlineData("what is the name of your dog")]
+    [InlineData("what is jibo's favorite color")]
+    [InlineData("what's your favorite movie")]
+    public void Parse_GenericShapes_SkipJibo(string question) => Assert.Null(WikidataFactProvider.Parse(question));
+
+    [Fact]
+    public async Task AnswerAsync_Generic_ResolvesPropertyThenSubject()
+    {
+        var provider = Provider(uri =>
+            uri.Contains("type=property") ? """{"search":[{"id":"P2044","label":"elevation above sea level"}]}""" :
+            uri.Contains("action=wbsearchentities") ? """{"search":[{"id":"Q16554","label":"Denver"}]}""" :
+            uri.Contains("property=P2044") ?
+                """{"claims":{"P2044":[{"rank":"normal","mainsnak":{"datavalue":{"value":{"amount":"+1609","unit":"http://www.wikidata.org/entity/Q11573"}}}}]}}""" :
+            throw new InvalidOperationException(uri));
+        Assert.Equal("Denver's elevation is 1,609 meters, or about 5,279 feet.", await provider.AnswerAsync("what's the elevation of denver"));
+
+        var noProperty = Provider(uri => uri.Contains("type=property") ? """{"search":[]}""" : """{"search":[{"id":"Q1","label":"X"}]}""");
+        Assert.Null(await noProperty.AnswerAsync("what is the flavor of water"));
+    }
+
+    [Theory]
     [InlineData("how tall are you")]
     [InlineData("who wrote it")]
     [InlineData("what is your favorite color")]
@@ -43,6 +77,7 @@ public sealed class WikidataFactProviderTests
     [InlineData(330, "Q11573", ", or about 1,083 feet")]
     [InlineData(696241, "Q712226", ", or about 268,800 square miles")]
     [InlineData(5, "Q11570", "")]
+    [InlineData(100, "Q25267", ", or about 212 degrees Fahrenheit")]
     public void InUsUnits_AddsFeetOrSquareMiles(int amount, string unit, string spoken) =>
         Assert.Equal(spoken, WikidataFactProvider.InUsUnits(amount, unit));
 

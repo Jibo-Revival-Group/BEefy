@@ -13,6 +13,10 @@ public interface IWikipediaSummaryProvider
         string subject,
         CancellationToken cancellationToken = default,
         bool bypassCache = false);
+
+    /// <summary>Lead sentences of the article a full-text search finds for any question, or null.</summary>
+    Task<string?> SearchAnswerAsync(string question, CancellationToken cancellationToken = default) =>
+        Task.FromResult<string?>(null);
 }
 
 public sealed record WikipediaSummaryResult(

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Jibo.Cloud.Application.Abstractions;
 using Jibo.Cloud.Application.Services;
 using Microsoft.Extensions.Logging;
@@ -60,6 +61,61 @@ public sealed class WikipediaSummaryProvider(
             var unavailable = WikipediaSummaryResult.Unavailable();
             SetCachedValue(cacheKey, unavailable, options.FailureCacheTtlSeconds);
             return unavailable;
+        }
+    }
+
+    // Question and filler words; what's left is the search, and an article must share one of those words.
+    private static readonly HashSet<string> StopWords =
+    [
+        "what", "who", "whom", "whose", "when", "where", "why", "which", "how", "is", "are", "was", "were", "be", "been",
+        "do", "does", "did", "the", "a", "an", "of", "in", "on", "at", "to", "for", "from", "by", "with", "about", "and",
+        "or", "it", "its", "that", "this", "there", "can", "could", "will", "would", "should", "much", "many", "next",
+        "last", "first", "has", "have", "had", "i", "me", "my", "we", "us", "our", "know", "tell", "get", "go"
+    ];
+
+    private static readonly HashSet<string> JiboWords = ["you", "your", "yours", "yourself", "jibo"];
+
+    // Null for questions to Jibo himself ("do you like pizza") or with nothing left to search.
+    internal static string[]? SearchWords(string question)
+    {
+        var words = Regex.Replace(WikidataFactProvider.NormalizeQuestion(question), @"'s\b|[^a-z0-9' ]", " ")
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // A lead paragraph doesn't explain "why"; "why is the sky blue" found the colour Sky blue.
+        if (words.Length == 0 || words[0] == "why" || words.Any(JiboWords.Contains)) return null;
+        var kept = words.Where(w => !StopWords.Contains(w)).ToArray();
+        return kept.Length == 0 ? null : kept;
+    }
+
+    internal static bool SharesWord(string[] words, string title) =>
+        Regex.Split(title.ToLowerInvariant(), @"[^a-z0-9]+").Any(w => w.Length > 0 && words.Contains(w));
+
+    public async Task<string?> SearchAnswerAsync(string question, CancellationToken cancellationToken = default)
+    {
+        if (SearchWords(question) is not { } words) return null;
+        var query = string.Join(' ', words);
+        var cacheKey = "search:" + query;
+        if (TryGetCachedValue(cacheKey, out var cached)) return cached.Summary;
+        try
+        {
+            var baseUrl = string.IsNullOrWhiteSpace(options.ApiBaseUrl) ? "https://en.wikipedia.org/w/api.php" : options.ApiBaseUrl.Trim();
+            using var request = CreateRequest(new Uri($"{baseUrl}?action=query&list=search&srlimit=1&format=json&srsearch={Uri.EscapeDataString(query)}"));
+            using var response = await httpClient.SendAsync(request, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var hits = document.RootElement.GetProperty("query").GetProperty("search");
+            var title = hits.GetArrayLength() > 0 ? ReadString(hits[0], "title") : null;
+            var summary = title is not null && SharesWord(words, title) ? await FetchSummaryAsync(title, title, cancellationToken) : null;
+            var answer = summary?.Outcome == WikipediaSummaryOutcome.Found
+                ? string.Join(' ', Regex.Split(summary.Summary!, @"(?<=[.!?])\s+(?=[A-Z])").Take(2))
+                : null;
+            SetCachedValue(cacheKey, answer is null ? WikipediaSummaryResult.NotFound() : WikipediaSummaryResult.Found(answer),
+                answer is null ? options.FailureCacheTtlSeconds : options.SuccessCacheTtlSeconds);
+            return answer;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Wikipedia search failed: {Error}", exception.GetType().Name);
+            return null;
         }
     }
 
