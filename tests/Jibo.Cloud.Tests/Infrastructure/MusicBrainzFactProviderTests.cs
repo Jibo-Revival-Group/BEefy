@@ -14,6 +14,9 @@ public sealed class MusicBrainzFactProviderTests
     [InlineData("what is the latest album by Adele", "Newest", "adele", null)]
     [InlineData("how many albums does Taylor Swift have", "AlbumCount", "taylor swift", null)]
     [InlineData("how many studio albums has Drake released", "AlbumCount", "drake", null)]
+    [InlineData("when did femtanyl release her latest song", "Newest", "femtanyl", null)]
+    [InlineData("when did the weeknd drop their newest single", "Newest", "the weeknd", null)]
+    [InlineData("when did adele's new album come out", "Newest", "adele", null)]
     public void Parse_FindsArtistAndTitle(string question, string ask, string artist, string? title)
     {
         var parsed = MusicBrainzFactProvider.Parse(question);
@@ -45,7 +48,7 @@ public sealed class MusicBrainzFactProviderTests
     {
         var provider = Provider(_ => TaylorAlbums);
         Assert.Equal("Taylor Swift has 3 studio albums.", await provider.AnswerAsync("how many albums does taylor swift have"));
-        Assert.Equal("Taylor Swift's newest album is The Life of a Showgirl, which came out on October 3, 2025.",
+        Assert.Equal("Taylor Swift's latest album, The Life of a Showgirl, came out on October 3, 2025.",
             await provider.AnswerAsync("what's taylor swift's latest album"));
     }
 
@@ -61,6 +64,25 @@ public sealed class MusicBrainzFactProviderTests
         Assert.Equal("Billie Jean by Michael Jackson came out in 1982.",
             await provider.AnswerAsync("when did billie jean by michael jackson come out"));
         Assert.Null(await provider.AnswerAsync("when did thriller by michael jackson come out"));
+    }
+
+    [Fact]
+    public async Task AnswerAsync_LatestSong_IsTheNewestSingleWithoutRemixes()
+    {
+        string? query = null;
+        var provider = Provider(uri =>
+        {
+            query = uri;
+            return """
+                {"count":3,"release-groups":[
+                  {"title":"MURDER EVERY 1 U KNOW!","first-release-date":"2024-03-01","artist-credit":[{"name":"femtanyl"}]},
+                  {"title":"THE WALL","first-release-date":"2026-12-04","artist-credit":[{"name":"femtanyl"}]},
+                  {"title":"THE WALL (remix)","first-release-date":"2026-12-10","secondary-types":["Remix"],"artist-credit":[{"name":"femtanyl"}]}]}
+                """;
+        });
+        Assert.Equal("femtanyl's latest song, THE WALL, came out on December 4, 2026.",
+            await provider.AnswerAsync("when did femtanyl release her latest song"));
+        Assert.Contains("primarytype:single", query);
     }
 
     private static MusicBrainzFactProvider Provider(Func<string, string> body) =>

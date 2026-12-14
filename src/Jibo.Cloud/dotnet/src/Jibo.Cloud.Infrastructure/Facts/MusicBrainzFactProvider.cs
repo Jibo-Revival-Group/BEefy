@@ -17,17 +17,22 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
 
     internal enum Ask { Released, Newest, AlbumCount }
 
+    private const string Newest = "(?:newest|latest|most recent|new|last)";
+    private const string Kind = "(?<k>album|song|single|release)";
+
     private static readonly (Regex Question, Ask Ask)[] Rules =
     [
         (Q(@"when (?:did|was) (?<t>.+?) by (?<a>.+?) (?:come out|get released|released|drop)"), Ask.Released),
-        (Q(@"what is (?<a>.+?)(?:'s| s) (?:newest|latest|most recent|new|last) album"), Ask.Newest),
-        (Q(@"what is the (?:newest|latest|most recent|last) album (?:by|from) (?<a>.+)"), Ask.Newest),
+        (Q($@"what is (?<a>.+?)(?:'s| s) {Newest} {Kind}"), Ask.Newest),
+        (Q($@"what is the {Newest} {Kind} (?:by|from) (?<a>.+)"), Ask.Newest),
+        (Q($@"when did (?<a>.+?) (?:release|drop|put out) (?:her|his|their|its|the) {Newest} {Kind}"), Ask.Newest),
+        (Q($@"when did (?<a>.+?)(?:'s| s) {Newest} {Kind} (?:come out|drop|get released)"), Ask.Newest),
         (Q(@"how many (?:studio )?albums (?:does|do|did|has|have) (?<a>.+?) (?:have|has|made|make|released|put out)"), Ask.AlbumCount)
     ];
 
     private static Regex Q(string pattern) => new($"^{pattern}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    internal static (Ask Ask, string Artist, string? Title)? Parse(string question)
+    internal static (Ask Ask, string Artist, string? Title, string Kind)? Parse(string question)
     {
         var text = WikidataFactProvider.NormalizeQuestion(question).Replace("\"", "");
         foreach (var (rx, ask) in Rules)
@@ -38,7 +43,7 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
             var title = m.Groups["t"].Success ? m.Groups["t"].Value.Trim() : null;
             if (artist.Length < 2 || WikidataFactProvider.NotSubjects.Contains(artist) ||
                 (title is not null && WikidataFactProvider.NotSubjects.Contains(title))) return null;
-            return (ask, artist, title);
+            return (ask, artist, title, m.Groups["k"].Success ? m.Groups["k"].Value : "album");
         }
 
         return null;
@@ -53,7 +58,12 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
         {
             var query = q.Ask == Ask.Released
                 ? $"releasegroup:\"{q.Title}\" AND artist:\"{q.Artist}\""
-                : $"artist:\"{q.Artist}\" AND primarytype:album AND status:official";
+                : $"artist:\"{q.Artist}\" AND status:official" + q.Kind switch
+                {
+                    "album" => " AND primarytype:album",
+                    "release" => "",
+                    _ => " AND primarytype:single" // a "song" comes out as a single
+                };
             var root = await GetAsync($"https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=100&query={Uri.EscapeDataString(query)}", cts.Token);
             // Only the asked artist's own release groups; search also returns look-alikes and features.
             var groups = root.GetProperty("release-groups").EnumerateArray()
@@ -69,7 +79,7 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
                     : $"{first.GetProperty("title").GetString()} by {artist} came out {WikidataFactProvider.SpokenDate(Date(first))}.";
             }
 
-            // Studio albums: primary type Album with no secondary type (live, compilation, remix...).
+            // Studio releases only: no secondary type (live, compilation, remix...).
             var albums = groups.Where(g => !g.TryGetProperty("secondary-types", out var s) || s.GetArrayLength() == 0).ToList();
             // More than one page would need more requests (search can't sort by date); don't guess from part of it.
             if (albums.Count == 0 || root.GetProperty("count").GetInt32() > 100) return null;
@@ -77,7 +87,7 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
                 return $"{artist} has {albums.Count} studio {(albums.Count == 1 ? "album" : "albums")}.";
             var newest = albums.Where(g => Date(g) is not null).OrderByDescending(g => Date(g), StringComparer.Ordinal).FirstOrDefault();
             return newest.ValueKind == JsonValueKind.Undefined ? null
-                : $"{artist}'s newest album is {newest.GetProperty("title").GetString()}, which came out {WikidataFactProvider.SpokenDate(Date(newest))}.";
+                : $"{artist}'s latest {q.Kind}, {newest.GetProperty("title").GetString()}, came out {WikidataFactProvider.SpokenDate(Date(newest))}.";
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
