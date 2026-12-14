@@ -14,6 +14,8 @@ public static class SearchThinkingPreludeFactory
     /// </summary>
     public const string AnswerSkillId = "answer";
 
+    public const int ListenAfterEosDelayMs = 100;
+
     public static IReadOnlyList<WebSocketReply> CreateListenAndEos(
         string transId,
         string transcript,
@@ -65,7 +67,9 @@ public static class SearchThinkingPreludeFactory
         return
         [
             new WebSocketReply { Text = JsonSerializer.Serialize(eosMessage) },
-            new WebSocketReply { Text = JsonSerializer.Serialize(listenMessage) }
+            // The robot's Jetstream leaves a frame that arrives in the same read as the EOS until more data comes: the
+            // LISTEN waited for the answer, so the ring went off but Nimbus's thinking eye only flashed at the end.
+            new WebSocketReply { Text = JsonSerializer.Serialize(listenMessage), DelayMs = ListenAfterEosDelayMs }
         ];
     }
 

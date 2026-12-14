@@ -359,6 +359,9 @@ public sealed class SearchThinkingPreludeFactoryTests
         Assert.Equal("EOS", eos.RootElement.GetProperty("type").GetString());
         Assert.Equal("LISTEN", listen.RootElement.GetProperty("type").GetString());
         Assert.False(listen.RootElement.GetProperty("final").GetBoolean());
+        // Sent in its own socket read, or the robot holds the LISTEN (and the thinking eye) until the answer.
+        Assert.Equal(0, replies[0].DelayMs);
+        Assert.True(replies[1].DelayMs >= 75);
 
         var match = listen.RootElement.GetProperty("data").GetProperty("match");
         Assert.Equal(SearchThinkingPreludeFactory.AnswerSkillId, match.GetProperty("skillID").GetString());
@@ -374,6 +377,7 @@ public sealed class AmbientTurnProgressPublisherTests
     public async Task PublishSearchThinkingPreludeAsync_SendsEosThenListenOnce()
     {
         var sent = new List<string>();
+        var delays = new List<int>();
         var session = new CloudSession();
         var turn = new TurnContext
         {
@@ -389,6 +393,7 @@ public sealed class AmbientTurnProgressPublisherTests
         using (AmbientTurnProgressPublisher.Begin((reply, _) =>
                {
                    sent.Add(reply.Text ?? string.Empty);
+                   delays.Add(reply.DelayMs);
                    return Task.CompletedTask;
                }))
         {
@@ -400,6 +405,7 @@ public sealed class AmbientTurnProgressPublisherTests
         Assert.Equal(2, sent.Count);
         Assert.Contains("EOS", sent[0], StringComparison.Ordinal);
         Assert.Contains("LISTEN", sent[1], StringComparison.Ordinal);
+        Assert.Equal([0, SearchThinkingPreludeFactory.ListenAfterEosDelayMs], delays);
         Assert.Contains("\"skillID\":\"answer\"", sent[1], StringComparison.Ordinal);
         Assert.DoesNotContain("cloudSkill", sent[1], StringComparison.Ordinal);
         Assert.DoesNotContain("SKILL_ACTION", string.Join('\n', sent), StringComparison.Ordinal);
