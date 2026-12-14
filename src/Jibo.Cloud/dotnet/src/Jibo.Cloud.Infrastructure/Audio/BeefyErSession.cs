@@ -151,13 +151,16 @@ internal sealed class BeefyErSession(
         catch (TimeoutException) { Fail("final_timeout"); throw; }
     }
 
-    // The worker can stay connected (answering heartbeats) while a turn gets no results at all. The robot
-    // then listens until its own ~10 s limit and drops the request, and every "Hey Jibo" after it did the
-    // same until the worker recovered. Give up on the worker instead so local recognition answers.
+    // A stuck worker sends nothing, so give up on it and let local recognition answer. Silence alone is
+    // not enough: the worker sends nothing for a turn until it hears a word, so a quiet or noisy room looked
+    // stalled and sent every robot to slower local ASR for 30 s. Its heartbeat must be late too (pings go
+    // out every second); per-turn hangs inside a live worker end in a worker error (full audio queue,
+    // runtime timeouts), and a finish without a final still hits FinalTimeout.
     private void CheckStall()
     {
         if (_failure is not null || _disposed || _finishing || _lastHeard == 0 ||
-            Stopwatch.GetElapsedTime(_lastHeard) <= options.StallTimeout) return;
+            Stopwatch.GetElapsedTime(_lastHeard) <= options.StallTimeout ||
+            Stopwatch.GetElapsedTime(Interlocked.Read(ref connection.LastPong)) <= options.StallTimeout) return;
         Fail("worker_stalled");
         broker.RecordStall();
     }

@@ -586,10 +586,10 @@ public sealed class BeefyErTests
     }
 
     [Fact]
-    public async Task SilentWorkerFailsTheTurnOverToLocalAndCoolsDown()
+    public async Task HungWorkerStillFailsTheTurnOverToLocalAndCoolsDown()
     {
-        // Seen live: the worker kept answering heartbeats but sent nothing for a turn for 40 s, so Jibo
-        // listened until his own limit and ignored every "Hey Jibo" after it.
+        // A stuck worker sends nothing (no results, no pongs: this harness never answers pings), so Jibo would
+        // listen until his own limit and ignore every "Hey Jibo" after it.
         var options = Options();
         options.StallTimeout = TimeSpan.FromMilliseconds(40);
         options.StallCooldown = TimeSpan.FromMilliseconds(300);
@@ -607,6 +607,32 @@ public sealed class BeefyErTests
         await Task.Delay(320);
         using var later = worker.Broker.TryCreate("robot-b", "turn-3", null);
         Assert.NotNull(later);
+    }
+
+    [Fact]
+    public async Task QuietAudioDoesNotMarkTheWorkerStalled()
+    {
+        // The worker sends nothing for a turn until it hears a word; while it still answers heartbeats a quiet
+        // or noisy room must not fail the turn over or push other robots to local ASR.
+        var options = Options();
+        options.StallTimeout = TimeSpan.FromMilliseconds(150);
+        options.MaxConcurrentTurns = 2;
+        await using var worker = await Harness.Connect(options);
+        await worker.Ready(capacity: 2);
+        var remote = await worker.Create();
+        using var failover = new BeefyErSessionFactory.FailoverSession(remote, new FakeFactory(new FakeLocalSession()), null, worker.Broker);
+        Assert.True(remote.SendPcm(new float[1600]));
+        for (var i = 0; i < 12; i++) // 360 ms of audio with no turn message, well past StallTimeout
+        {
+            await Task.Delay(30);
+            worker.Socket.Push(new BeefyErMessage { Type = "pong", Generation = worker.Generation });
+            Assert.True(remote.SendPcm(new float[1600]));
+        }
+        await Task.Delay(20); // let the last pong land
+        Assert.False(failover.IsEndpoint); // still the worker's (empty) result, not the local recognizer
+        Assert.False(remote.Failed);
+        using var other = worker.Broker.TryCreate("robot-b", "turn-2", null);
+        Assert.NotNull(other);
     }
 
     [Fact]

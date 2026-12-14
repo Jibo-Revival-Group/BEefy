@@ -15,8 +15,8 @@ public sealed class BeefyErOptions
     public TimeSpan HeartbeatTimeout { get; set; } = TimeSpan.FromSeconds(15);
     /// <summary>Extra time past a turn's speech limit and final timeout before its worker slot is reclaimed.</summary>
     public TimeSpan StaleTurnGrace { get; set; } = TimeSpan.FromSeconds(15);
-    /// <summary>A healthy worker answers streamed audio every ~100 ms (first reply within ~2 s); this long
-    /// without any reply while audio flows means it is stuck, so the turn moves to local recognition.</summary>
+    /// <summary>This long with no reply for a turn AND no heartbeat pong means the worker is stuck, so the turn
+    /// moves to local recognition. A healthy worker sends nothing while it hears no words, so silence alone is normal.</summary>
     public TimeSpan StallTimeout { get; set; } = TimeSpan.FromSeconds(4);
     /// <summary>After a stall, new turns use local recognition for this long instead of waiting on the worker.</summary>
     public TimeSpan StallCooldown { get; set; } = TimeSpan.FromSeconds(30);
