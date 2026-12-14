@@ -49,18 +49,32 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
         ["Q712226"] = "square kilometers", ["Q25343"] = "square meters", ["Q11570"] = "kilograms"
     };
 
-    private static readonly HashSet<string> NotSubjects =
+    internal static readonly HashSet<string> NotSubjects =
         ["it", "he", "she", "they", "that", "this", "you", "your", "yourself", "jibo", "me", "i", "him", "her", "them"];
 
     private static Regex Q(string pattern) =>
         new($"^{pattern}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    internal static (string Subject, string Property, string Answer, string Verb)? Parse(string question)
+    // Lowercase, no punctuation or "hey jibo, can you tell me"; shared by the MusicBrainz and TMDB providers.
+    internal static string NormalizeQuestion(string question)
     {
         var text = Regex.Replace(question.ToLowerInvariant(), @"[?.!,]", " ");
         text = Regex.Replace(text, @"\bwhat's\b", "what is");
         text = Regex.Replace(text, @"^\s*(?:hey )?jibo\b|\b(?:do you know|can you tell me|could you tell me|tell me|please)\b", " ");
-        text = string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    // "1982" -> "in 1982", "1982-11" -> "in November 1982", "1982-11-30" -> "on November 30, 1982".
+    internal static string? SpokenDate(string? isoDate)
+    {
+        if (string.IsNullOrEmpty(isoDate) || isoDate.Length is not (4 or 7 or 10)) return null;
+        var spoken = FormatTime($"+{(isoDate + "-00-00")[..10]}T00:00:00Z", isoDate.Length switch { 4 => 9, 7 => 10, _ => 11 });
+        return spoken is null ? null : (isoDate.Length == 10 ? "on " : "in ") + spoken;
+    }
+
+    internal static (string Subject, string Property, string Answer, string Verb)? Parse(string question)
+    {
+        var text = NormalizeQuestion(question);
         foreach (var (rx, property, answer) in Rules)
         {
             var m = rx.Match(text);

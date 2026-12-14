@@ -6,6 +6,7 @@ using Jibo.Cloud.Infrastructure.Commute;
 using Jibo.Cloud.Infrastructure.Conversions;
 using Jibo.Cloud.Infrastructure.Content;
 using Jibo.Cloud.Infrastructure.Dictionary;
+using Jibo.Cloud.Infrastructure.Facts;
 using Jibo.Cloud.Infrastructure.FunFacts;
 using Jibo.Cloud.Infrastructure.Sports;
 using Jibo.Cloud.Infrastructure.Holidays;
@@ -141,6 +142,11 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient<IWordDefinitionProvider, FreeDictionaryApiDefinitionProvider>();
         services.AddHttpClient<IWikipediaSummaryProvider, WikipediaSummaryProvider>();
         services.AddHttpClient<IWikidataFactProvider, WikidataFactProvider>();
+        services.AddHttpClient<INearbyPlaceProvider, TomTomNearbyPlaceProvider>();
+        services.AddHttpClient<IMusicBrainzFactProvider, MusicBrainzFactProvider>();
+        var tmdbApiKey = configuration?["OpenJibo:Tmdb:ApiKey"] ?? Environment.GetEnvironmentVariable("OPENJIBO_TMDB_API_KEY");
+        services.AddHttpClient<ITmdbFactProvider, TmdbFactProvider>((http, provider) => new TmdbFactProvider(
+            http, provider.GetRequiredService<ILogger<TmdbFactProvider>>(), tmdbApiKey));
         services.AddHttpClient<WolframAlphaSearchProvider>();
         services.AddHttpClient<OllamaSearchProvider>();
         services.AddHttpClient<ChatGptSearchProvider>();

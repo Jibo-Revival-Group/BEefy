@@ -45,6 +45,9 @@ internal static partial class KnowledgeSearchSpokenReplyFormatter
     public static string FormatUnavailableReply() =>
         "Huh, it seems like my info sources are down. Try asking me again a little later.";
 
+    // TMDB is The Movie Database; Zane may still reword how Jibo names it.
+    internal const string TmdbSpokenSource = "the movie database";
+
     internal static string DescribeSource(SearchBackendKind backendKind)
     {
         return backendKind switch
@@ -53,6 +56,8 @@ internal static partial class KnowledgeSearchSpokenReplyFormatter
             SearchBackendKind.ChatGPT => "chat gee pee tee",
             SearchBackendKind.Ollama => "ollama",
             SearchBackendKind.Wikipedia => "wikipedia dot org",
+            SearchBackendKind.MusicBrainz => "music brains",
+            SearchBackendKind.Tmdb => TmdbSpokenSource,
             _ => "my sources"
         };
     }

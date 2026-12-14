@@ -2146,6 +2146,39 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal(0, search.SearchCount);
     }
 
+    [Theory]
+    [InlineData("where's the closest starbucks", true, "The closest Starbucks is on Daniel Webster Highway in Nashua, about 2.6 miles away.")]
+    [InlineData("find me a zoo nearby", true, "I couldn't find any zoo near here.")]
+    [InlineData("where's the closest starbucks", false, "I'm not sure where I am, so I can't find the closest starbucks.")]
+    public async Task BuildDecisionAsync_NearbyPlace_AnswersFromTomTomWithoutAccordingTo(string transcript, bool located, string reply)
+    {
+        var turn = new TurnContext { RawTranscript = transcript, NormalizedTranscript = transcript };
+        if (located) turn.Attributes["context"] = """{"runtime":{"location":{"lat":42.667,"lng":-71.425}}}""";
+
+        var decision = await CreateService(nearbyPlaceProvider: new StubNearbyPlaceProvider()).BuildDecisionAsync(turn);
+
+        Assert.Equal("nearby_place", decision.IntentName);
+        Assert.Equal(reply, decision.ReplyText);
+    }
+
+    [Fact]
+    public async Task BuildDecisionAsync_MusicAndMovieFacts_NameTheirSourceAfterWolframMisses()
+    {
+        var notFound = new StubKnowledgeSearchService(KnowledgeSearchResult.NotFound(SearchBackendKind.Wolfram));
+        const string question = "how many albums does taylor swift have";
+        var turn = new TurnContext { RawTranscript = question, NormalizedTranscript = question };
+
+        var music = await CreateService(knowledgeSearchService: notFound,
+            musicBrainzFactProvider: new StubFactProvider("Taylor Swift has 16 studio albums."),
+            tmdbFactProvider: new StubFactProvider("wrong")).BuildDecisionAsync(turn);
+        Assert.Equal("According to music brains. Taylor Swift has 16 studio albums.", music.ReplyText);
+
+        var movie = await CreateService(knowledgeSearchService: notFound,
+            musicBrainzFactProvider: new StubFactProvider(null),
+            tmdbFactProvider: new StubFactProvider("Jaws was directed by Steven Spielberg.")).BuildDecisionAsync(turn);
+        Assert.Equal("According to the movie database. Jaws was directed by Steven Spielberg.", movie.ReplyText);
+    }
+
     [Fact]
     public async Task BuildDecisionAsync_YouSeemSad_RoutesThroughPegasusEmotionAssertionPhrase()
     {
@@ -6830,7 +6863,10 @@ public sealed class JiboInteractionServiceTests
         ITurnProgressPublisher? turnProgressPublisher = null,
         IJiboExperienceContentRepository? contentRepository = null,
         IJiboRandomizer? randomizer = null,
-        IUserIntegrationStore? userIntegrationStore = null)
+        IUserIntegrationStore? userIntegrationStore = null,
+        INearbyPlaceProvider? nearbyPlaceProvider = null,
+        IMusicBrainzFactProvider? musicBrainzFactProvider = null,
+        ITmdbFactProvider? tmdbFactProvider = null)
     {
         return new JiboInteractionService(
             new JiboExperienceContentCache(contentRepository ?? new InMemoryJiboExperienceContentRepository()),
@@ -6848,7 +6884,26 @@ public sealed class JiboInteractionServiceTests
             knowledgeSearchService,
             turnProgressPublisher,
             cloudStateStore,
-            userIntegrationStore: userIntegrationStore);
+            userIntegrationStore: userIntegrationStore,
+            nearbyPlaceProvider: nearbyPlaceProvider,
+            musicBrainzFactProvider: musicBrainzFactProvider,
+            tmdbFactProvider: tmdbFactProvider);
+    }
+
+    private sealed class StubNearbyPlaceProvider : INearbyPlaceProvider
+    {
+        public bool IsConfigured => true;
+
+        public Task<string?> FindClosestAsync(string place, double latitude, double longitude, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(place == "starbucks" && latitude == 42.667 && longitude == -71.425
+                ? "The closest Starbucks is on Daniel Webster Highway in Nashua, about 2.6 miles away."
+                : null);
+    }
+
+    private sealed class StubFactProvider(string? answer) : IMusicBrainzFactProvider, ITmdbFactProvider
+    {
+        public Task<string?> AnswerAsync(string question, CancellationToken cancellationToken = default) =>
+            Task.FromResult(answer);
     }
 
     private static string StripMarkup(string text)

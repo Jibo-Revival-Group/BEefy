@@ -40,14 +40,22 @@ public sealed partial class JiboInteractionService
             return new JiboInteractionDecision("ha_conversation", haSpeech);
         var haFallback = haNoMatch ? new JiboInteractionDecision("ha_conversation", haSpeech!) : null;
 
+        // The knowledge search has no map of what's near the robot; TomTom's POI search does. Spoken plainly, no "According to";
+        // checked before the question test, since "find me a pharmacy nearby" is a command.
+        if (NearbyPlaceQuestion.Match(TranscriptTextNormalizer.NormalizeLooseText(transcript)) is { Success: true } nearby)
+        {
+            var place = nearby.Groups["place"].Value;
+            if (nearbyPlaceProvider?.IsConfigured != true)
+                return new JiboInteractionDecision("nearby_place",
+                    $"I can't look up places near you yet, so I don't know where the closest {place} is.");
+            return new JiboInteractionDecision("nearby_place", turn is not null && TryResolveWeatherCoordinates(turn) is { } here
+                ? await nearbyPlaceProvider.FindClosestAsync(place, here.Latitude, here.Longitude, cancellationToken) ??
+                  $"I couldn't find any {place} near here."
+                : $"I'm not sure where I am, so I can't find the closest {place}.");
+        }
+
         if (!isQuestion)
             return ChitchatStateMachine.BuildNotUnderstoodDecision(transcript);
-
-        // The knowledge search has no map of what's near the robot and only ever said "I can't find anything".
-        // shortcut: no places lookup, upgrade to a POI search (TomTom's key is already configured) if wanted.
-        if (NearbyPlaceQuestion.Match(TranscriptTextNormalizer.NormalizeLooseText(transcript)) is { Success: true } nearby)
-            return new JiboInteractionDecision("nearby_place",
-                $"I can't look up places near you yet, so I don't know where the closest {nearby.Groups["place"].Value} is.");
 
         var isWhoWhatLookup = WikipediaLookupParser.TryParse(transcript, out var lookupSubject);
         // "what's the speed of sound", "who is the president": a description, not a name, which Wikipedia's title
@@ -79,6 +87,16 @@ public sealed partial class JiboInteractionService
             await wikidataFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } fact)
             return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
                 KnowledgeSearchSpokenReplyFormatter.FormatReply(fact, SearchBackendKind.Wikipedia));
+
+        // Music and movie facts Wikidata misses; each provider only claims questions its own patterns match.
+        if (!skipKnowledgeSearch && musicBrainzFactProvider is not null &&
+            await musicBrainzFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } music)
+            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
+                KnowledgeSearchSpokenReplyFormatter.FormatReply(music, SearchBackendKind.MusicBrainz));
+        if (!skipKnowledgeSearch && tmdbFactProvider is not null &&
+            await tmdbFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } movie)
+            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
+                KnowledgeSearchSpokenReplyFormatter.FormatReply(movie, SearchBackendKind.Tmdb));
 
         if (isWhoWhatLookup)
         {
