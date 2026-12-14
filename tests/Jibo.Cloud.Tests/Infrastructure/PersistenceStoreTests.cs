@@ -1026,6 +1026,34 @@ public sealed class PersistenceStoreTests
         }
     }
 
+    [Fact]
+    public void ListenSocketsDoNotRewriteTheSnapshot_TokensStillDo()
+    {
+        // Every robot turn opens a socket; saving the whole cloud state (~1 MB today, more with every
+        // robot) 2-3 times per turn for live-session changes that are never persisted is pure cost.
+        var snapshots = new RecordingSnapshotStore();
+        var store = new InMemoryCloudStateStore(snapshots);
+        var token = store.IssueHubToken("robot-a", useDefaultRobot: false);
+        var afterToken = snapshots.Saves.Count;
+        Assert.True(afterToken > 0);
+
+        store.GetOrCreateDevice("robot-a", "3.2.0", null);
+        afterToken = snapshots.Saves.Count;
+        for (var turn = 0; turn < 3; turn++)
+        {
+            var session = store.OpenSession("neo-hub-listen", null, token, "api.5x1.com", "/v1/listen");
+            store.ReinheritDialogMetadata(session);
+            store.GetOrCreateDevice("robot-a", "3.2.0", null); // each CONTEXT repeats the same release
+            store.CloseSession(session.SessionId);
+        }
+
+        Assert.Equal(afterToken, snapshots.Saves.Count);
+        Assert.Equal("3.2.1", store.GetOrCreateDevice("robot-a", "3.2.1", null).FirmwareVersion);
+        Assert.Equal(afterToken + 1, snapshots.Saves.Count);
+        store.IssueHubToken("robot-b", useDefaultRobot: false);
+        Assert.True(snapshots.Saves.Count > afterToken + 1);
+    }
+
     private sealed class RecordingSnapshotStore : ISnapshotStore
     {
         public List<object> Saves { get; } = [];

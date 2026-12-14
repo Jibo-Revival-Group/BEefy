@@ -256,6 +256,14 @@ public sealed class InMemoryCloudStateStore : ICloudStateStore
     private DeviceRegistration GetOrCreateDeviceCore(string deviceId, string? firmwareVersion,
         string? applicationVersion, string source)
     {
+        // Every CONTEXT and protocol call reports the same versions again; when the update below would
+        // change nothing, skip it and the whole-snapshot rewrite (the old record is returned as before).
+        if (_devices.TryGetValue(deviceId, out var known) && known.IsActive &&
+            (firmwareVersion is null || firmwareVersion == known.FirmwareVersion) &&
+            (applicationVersion is null || applicationVersion == known.ApplicationVersion) &&
+            !(known.RegistrationSource == RobotRegistrationSources.Unknown && source != RobotRegistrationSources.Unknown))
+            return known;
+
         var device = _devices.AddOrUpdate(
             deviceId,
             _ => new DeviceRegistration
@@ -1330,7 +1338,8 @@ public sealed class InMemoryCloudStateStore : ICloudStateStore
                 session.Metadata["registeredRobotId"] = registered.RobotId;
             }
         }
-        TouchState();
+        // No save: only durable tokens are persisted, and this changes just the live socket session.
+        // Rewriting the whole snapshot (~1 MB, growing with every robot) here cost 2-3 writes per turn.
 
         return session;
     }
@@ -1338,8 +1347,7 @@ public sealed class InMemoryCloudStateStore : ICloudStateStore
     public void ReinheritDialogMetadata(CloudSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        InheritDialogMetadataFromDevice(session);
-        TouchState();
+        InheritDialogMetadataFromDevice(session); // live session only; nothing persisted changes
     }
 
     private static bool IsAmbiguousConnectionToken(string? token)
