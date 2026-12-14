@@ -14,8 +14,10 @@ public sealed class TomTomCommuteReportProvider(
     IUserIntegrationStore integrationStore,
     ICommuteRouting routing,
     ICloudStateStore cloudStateStore,
-    ICommuteReportProvider fallbackProvider) : ICommuteReportProvider
+    ICommuteReportProvider fallbackProvider,
+    TimeProvider? timeProvider = null) : ICommuteReportProvider
 {
+    private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     // Routes are cached briefly so a report and a follow-up question share one TomTom call.
     private static readonly TimeSpan RouteCacheTtl = TimeSpan.FromMinutes(2);
     private readonly ConcurrentDictionary<string, (CommuteRoute Route, DateTimeOffset Expires)> _routes = new();
@@ -40,7 +42,7 @@ public sealed class TomTomCommuteReportProvider(
         if (route is null) return null;
 
         var zone = Zone(home.TimeZoneId);
-        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone);
+        var now = TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), zone);
         var workAt = new DateTimeOffset(now.Year, now.Month, now.Day, profile?.WorkHour ?? 8, profile?.WorkMinute ?? 30, 0, now.Offset);
         var summary = mode.Trim().ToLowerInvariant() switch
         {
@@ -74,18 +76,18 @@ public sealed class TomTomCommuteReportProvider(
         CancellationToken cancellationToken)
     {
         var key = $"{home.Latitude},{home.Longitude}:{work.Latitude},{work.Longitude}:{mode}";
-        if (_routes.TryGetValue(key, out var cached) && cached.Expires > DateTimeOffset.UtcNow) return cached.Route;
+        if (_routes.TryGetValue(key, out var cached) && cached.Expires > _clock.GetUtcNow()) return cached.Route;
         var route = await routing.RouteAsync(home.Latitude, home.Longitude, work.Latitude, work.Longitude, mode, cancellationToken);
-        if (route is not null) _routes[key] = (route, DateTimeOffset.UtcNow.Add(RouteCacheTtl));
+        if (route is not null) _routes[key] = (route, _clock.GetUtcNow().Add(RouteCacheTtl));
         return route;
     }
 
-    private static TimeZoneInfo Zone(string? id)
+    private TimeZoneInfo Zone(string? id)
     {
         if (!string.IsNullOrWhiteSpace(id))
             try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
             catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException) { }
-        return TimeZoneInfo.Local;
+        return _clock.LocalTimeZone;
     }
 
     private static string Normalize(string name) =>

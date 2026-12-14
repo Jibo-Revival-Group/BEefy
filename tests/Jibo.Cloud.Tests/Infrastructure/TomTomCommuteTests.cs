@@ -102,7 +102,9 @@ public sealed class TomTomCommuteTests
         Assert.Contains("\"mode\":\"bicycling\"", (await protocol.DispatchAsync(Signed(cloud, "GetCommuteAddresses", new { }))).BodyText);
         Assert.Equal(400, (await protocol.DispatchAsync(Signed(cloud, "SetCommuteAddress", new { memberId = "zane", address = "Work St", mode = "rocket" }))).StatusCode);
 
-        var provider = new TomTomCommuteReportProvider(store.Store, routing, cloud, new NullProvider());
+        // Noon UTC, well clear of the 8:30 start, so the reply doesn't turn into "hurry"/"late" by time of day.
+        var provider = new TomTomCommuteReportProvider(store.Store, routing, cloud, new NullProvider(),
+            new FixedClock(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero)));
         var report = await provider.GetReportAsync(new TurnContext { DeviceId = Robot });
         Assert.Equal("bicycling", routing.LastMode);
         Assert.Equal("your bike ride to work", report!.Summary);
@@ -228,6 +230,12 @@ public sealed class TomTomCommuteTests
             LastMode = mode;
             return Task.FromResult<CommuteRoute?>(new CommuteRoute(1530, 420));
         }
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 
     private sealed class NullProvider : ICommuteReportProvider
