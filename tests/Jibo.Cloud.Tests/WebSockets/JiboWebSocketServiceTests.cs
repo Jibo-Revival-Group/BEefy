@@ -534,6 +534,36 @@ public sealed class JiboWebSocketServiceTests
         Assert.True(session.TurnState.SawListen);
     }
 
+    [Theory]
+    [InlineData("pause", null)]
+    [InlineData("next", null)]
+    [InlineData("skip", null)]
+    [InlineData("resume", null)]
+    [InlineData("louder", "volumeUp")]
+    [InlineData("quieter", "volumeDown")]
+    public async Task HotphraseMusicControlWord_ReachesTheRobotInsteadOfNoInput(string word, string? intent)
+    {
+        var token = "hub-music-word-" + word;
+        await _service.HandleMessageAsync(new WebSocketMessageEnvelope
+        {
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Token = token,
+            Text = "{\"type\":\"LISTEN\",\"transID\":\"trans-music-" + word + "\",\"data\":{\"hotphrase\":true,\"rules\":[\"launch\",\"globals/global_commands_launch\"]}}"
+        });
+        var replies = await _service.HandleMessageAsync(new WebSocketMessageEnvelope
+        {
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Token = token,
+            Text = "{\"type\":\"CLIENT_ASR\",\"transID\":\"trans-music-" + word + "\",\"data\":{\"text\":\"" + word + "\"}}"
+        });
+
+        // The music player matches the words on the robot, so they must arrive, not be dropped as a lone low-signal word.
+        using var listen = JsonDocument.Parse(Assert.Single(replies, reply => ReadReplyType(reply) == "LISTEN").Text!);
+        var asr = listen.RootElement.GetProperty("data").GetProperty("asr");
+        Assert.Equal(word, asr.GetProperty("text").GetString());
+        Assert.False(asr.TryGetProperty("annotation", out var annotation) && annotation.GetString() == "SOS_TIMEOUT");
+        if (intent is not null)
+            Assert.Equal(intent, listen.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
+    }
+
     [Fact]
     public async Task BufferedHotphraseOggAudio_WaitsThroughMidStreamGapButFinalizesOnEos()
     {

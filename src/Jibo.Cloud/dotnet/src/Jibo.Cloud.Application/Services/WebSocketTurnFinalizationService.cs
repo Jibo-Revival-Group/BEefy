@@ -153,7 +153,18 @@ public sealed class WebSocketTurnFinalizationService(
         "meet",
         "no",
         "nope",
-        "nah"
+        "nah",
+        // "Hey Jibo, pause" while music plays: the robot's player acts on these words (and volume on louder/quieter).
+        "pause",
+        "resume",
+        "unpause",
+        "continue",
+        "next",
+        "skip",
+        "previous",
+        "louder",
+        "quieter",
+        "softer"
     };
 
     private static readonly HashSet<string> HotphraseNonCommandTranscripts = new(StringComparer.Ordinal)
