@@ -1,5 +1,6 @@
 using Jibo.Cloud.Application.Abstractions;
 using Jibo.Runtime.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Jibo.Cloud.Application.Services;
 
@@ -70,62 +71,77 @@ public sealed partial class JiboInteractionService
         if (willSearch)
             await EnsureSearchThinkingPreludeAsync(cancellationToken);
 
-        // Zane's order for general questions: Wikidata, then Wolfram, then Wikipedia. Wikidata only claims questions
-        // its patterns match; spoken as Wikipedia, Wikidata's home.
-        if (!skipKnowledgeSearch && wikidataFactProvider is not null &&
-            await wikidataFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } fact)
-            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
-                KnowledgeSearchSpokenReplyFormatter.FormatReply(fact, SearchBackendKind.Wikipedia));
-
-        var wikipediaLookup = skipKnowledgeSearch || searchFirst
-            ? null
-            : await TryLookupWikipediaAsync(transcript, cancellationToken);
-        if (IsWikipediaFound(wikipediaLookup))
-            return BuildWikipediaFoundDecision(wikipediaLookup!);
-
-        var searchDecision = skipKnowledgeSearch
-            ? null
-            : await TryBuildKnowledgeSearchDecisionAsync(transcript, turn, cancellationToken);
-        if (IsKnowledgeSearchFound(searchDecision))
-            return searchDecision!;
-
-        // Music facts Wikidata misses; MusicBrainz only claims questions its own patterns match.
-        if (!skipKnowledgeSearch && musicBrainzFactProvider is not null &&
-            await musicBrainzFactProvider.AnswerAsync(transcript, cancellationToken) is { Length: > 0 } music)
-            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
-                KnowledgeSearchSpokenReplyFormatter.FormatReply(music, SearchBackendKind.MusicBrainz));
-        // Last resort, like Wolfram: Wikipedia's full-text search for any question, however it starts.
-        if (!skipKnowledgeSearch && wikipediaSummaryProvider is not null &&
-            await wikipediaSummaryProvider.SearchAnswerAsync(transcript, cancellationToken) is { Length: > 0 } article)
-            return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
-                KnowledgeSearchSpokenReplyFormatter.FormatReply(article, SearchBackendKind.Wikipedia));
-
-        if (isWhoWhatLookup)
+        // The sources run one after another and Nimbus gives up ~8 s after the thinking prelude ("something went
+        // wrong"), so they share one deadline; once it passes the rest are skipped and Jibo says he found nothing.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(KnowledgeSearchBudget);
+        try
         {
-            var wikipediaRecheck = await TryLookupWikipediaAsync(
-                transcript,
-                cancellationToken,
-                bypassCache: true);
-            if (IsWikipediaFound(wikipediaRecheck))
-                return BuildWikipediaFoundDecision(wikipediaRecheck!);
+            // Zane's order for general questions: Wikidata, then Wolfram, then Wikipedia. Wikidata only claims questions
+            // its patterns match; spoken as Wikipedia, Wikidata's home.
+            if (!skipKnowledgeSearch && wikidataFactProvider is not null &&
+                await wikidataFactProvider.AnswerAsync(transcript, budget.Token) is { Length: > 0 } fact)
+                return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
+                    KnowledgeSearchSpokenReplyFormatter.FormatReply(fact, SearchBackendKind.Wikipedia));
+
+            var wikipediaLookup = skipKnowledgeSearch || searchFirst
+                ? null
+                : await TryLookupWikipediaAsync(transcript, budget.Token);
+            if (IsWikipediaFound(wikipediaLookup))
+                return BuildWikipediaFoundDecision(wikipediaLookup!);
+
+            var searchDecision = skipKnowledgeSearch
+                ? null
+                : await TryBuildKnowledgeSearchDecisionAsync(transcript, turn, budget.Token);
+            if (IsKnowledgeSearchFound(searchDecision))
+                return searchDecision!;
+
+            // Music facts Wikidata misses; MusicBrainz only claims questions its own patterns match.
+            if (!skipKnowledgeSearch && musicBrainzFactProvider is not null &&
+                await musicBrainzFactProvider.AnswerAsync(transcript, budget.Token) is { Length: > 0 } music)
+                return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
+                    KnowledgeSearchSpokenReplyFormatter.FormatReply(music, SearchBackendKind.MusicBrainz));
+            // Last resort, like Wolfram: Wikipedia's full-text search for any question, however it starts.
+            if (!skipKnowledgeSearch && wikipediaSummaryProvider is not null &&
+                await wikipediaSummaryProvider.SearchAnswerAsync(transcript, budget.Token) is { Length: > 0 } article)
+                return ChitchatStateMachine.BuildKnowledgeSearchResponseDecision(
+                    KnowledgeSearchSpokenReplyFormatter.FormatReply(article, SearchBackendKind.Wikipedia));
+
+            if (isWhoWhatLookup)
+            {
+                var wikipediaRecheck = await TryLookupWikipediaAsync(
+                    transcript,
+                    budget.Token,
+                    bypassCache: true);
+                if (IsWikipediaFound(wikipediaRecheck))
+                    return BuildWikipediaFoundDecision(wikipediaRecheck!);
+                if (haFallback is not null) return haFallback;
+
+                if (IsKnowledgeSearchUnavailable(searchDecision) ||
+                    wikipediaRecheck?.Outcome == WikipediaSummaryOutcome.Unavailable ||
+                    (searchDecision is null && wikipediaLookup?.Outcome == WikipediaSummaryOutcome.Unavailable))
+                    return ChitchatStateMachine.BuildKnowledgeSearchUnavailableDecision();
+
+                return ChitchatStateMachine.BuildKnowledgeSearchNotFoundDecision(transcript);
+            }
+
             if (haFallback is not null) return haFallback;
+            if (searchDecision is not null)
+                return searchDecision;
 
-            if (IsKnowledgeSearchUnavailable(searchDecision) ||
-                wikipediaRecheck?.Outcome == WikipediaSummaryOutcome.Unavailable ||
-                (searchDecision is null && wikipediaLookup?.Outcome == WikipediaSummaryOutcome.Unavailable))
-                return ChitchatStateMachine.BuildKnowledgeSearchUnavailableDecision();
-
-            return ChitchatStateMachine.BuildKnowledgeSearchNotFoundDecision(transcript);
+            return ChitchatStateMachine.BuildChatErrorResponseDecision(
+                BuildGenericReply(catalog, transcript, lowered),
+                transcript);
         }
-
-        if (haFallback is not null) return haFallback;
-        if (searchDecision is not null)
-            return searchDecision;
-
-        return ChitchatStateMachine.BuildChatErrorResponseDecision(
-            BuildGenericReply(catalog, transcript, lowered),
-            transcript);
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            logger?.LogWarning("Knowledge search ran past its {BudgetSeconds} s budget; skipping the remaining sources.",
+                KnowledgeSearchBudget.TotalSeconds);
+            return haFallback ?? ChitchatStateMachine.BuildKnowledgeSearchNotFoundDecision(transcript);
+        }
     }
+
+    private static readonly TimeSpan KnowledgeSearchBudget = TimeSpan.FromSeconds(6.5);
 
     private static readonly System.Text.RegularExpressions.Regex NearbyPlaceQuestion = new(
         @"^(?:where(?:'s| s| is| are)|what(?:'s| s| is)|find(?: me)?|is there) (?:the |a |an )?(?:(?:nearest|closest) (?<place>.+)|(?<place>.+?) (?:near me|near here|nearby|around here))$");

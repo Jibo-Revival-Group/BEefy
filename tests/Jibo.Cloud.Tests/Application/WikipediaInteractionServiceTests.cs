@@ -197,6 +197,46 @@ public sealed class WikipediaInteractionServiceTests
             decision.ReplyText);
     }
 
+    // Nimbus gives up ~8 s after the thinking prelude, so slow sources share one budget instead of adding up.
+    [Fact]
+    public async Task BuildDecisionAsync_SlowSources_SayCantFindAnythingBeforeTheRobotGivesUp()
+    {
+        var wikipedia = new SlowWikipediaSummaryProvider(TimeSpan.FromSeconds(4));
+        var service = CreateService(
+            wikipediaSummaryProvider: wikipedia,
+            knowledgeSearchService: new SlowKnowledgeSearchService(TimeSpan.FromSeconds(4)));
+
+        var decision = await service.BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "Who is James Garfield",
+            NormalizedTranscript = "Who is James Garfield"
+        });
+
+        Assert.Equal("knowledge_search_not_found", decision.IntentName);
+        Assert.Equal("I can't find anything.", decision.ReplyText);
+        // Timed from the first source (after the prelude): the first BuildDecisionAsync in a run spends seconds warming up.
+        Assert.InRange(DateTime.UtcNow - wikipedia.FirstCallUtc!.Value, TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8));
+        Assert.Equal(0, wikipedia.SearchCallCount); // skipped: the budget ran out during the knowledge search
+    }
+
+    [Fact]
+    public async Task BuildDecisionAsync_AnswerWithinTheBudget_IsStillSpoken()
+    {
+        var service = CreateService(
+            wikipediaSummaryProvider: new SlowWikipediaSummaryProvider(TimeSpan.FromSeconds(1)),
+            knowledgeSearchService: new SlowKnowledgeSearchService(TimeSpan.FromSeconds(1),
+                new KnowledgeSearchResult("James Garfield was the 20th president.", SearchBackendKind.Wolfram)));
+
+        var decision = await service.BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "Who is James Garfield",
+            NormalizedTranscript = "Who is James Garfield"
+        });
+
+        Assert.Equal("knowledge_search", decision.IntentName);
+        Assert.Contains("20th president", decision.ReplyText, StringComparison.Ordinal);
+    }
+
     private static JiboInteractionService CreateService(
         IWikipediaSummaryProvider? wikipediaSummaryProvider = null,
         IKnowledgeSearchService? knowledgeSearchService = null)
@@ -281,6 +321,41 @@ public sealed class WikipediaInteractionServiceTests
         {
             LastLatLong = latLong;
             return SearchAsync(query, cancellationToken);
+        }
+    }
+
+    private sealed class SlowWikipediaSummaryProvider(TimeSpan delay) : IWikipediaSummaryProvider
+    {
+        public int SearchCallCount { get; private set; }
+
+        public DateTime? FirstCallUtc { get; private set; }
+
+        public async Task<WikipediaSummaryResult> GetSummaryAsync(
+            string subject,
+            CancellationToken cancellationToken = default,
+            bool bypassCache = false)
+        {
+            FirstCallUtc ??= DateTime.UtcNow;
+            await Task.Delay(delay, cancellationToken);
+            return WikipediaSummaryResult.NotFound();
+        }
+
+        public async Task<string?> SearchAnswerAsync(string question, CancellationToken cancellationToken = default)
+        {
+            SearchCallCount++;
+            await Task.Delay(delay, cancellationToken);
+            return null;
+        }
+    }
+
+    private sealed class SlowKnowledgeSearchService(TimeSpan delay, KnowledgeSearchResult? result = null) : IKnowledgeSearchService
+    {
+        public bool IsConfigured => true;
+
+        public async Task<KnowledgeSearchResult?> SearchAsync(string query, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(delay, cancellationToken);
+            return result ?? KnowledgeSearchResult.NotFound(SearchBackendKind.Wolfram);
         }
     }
 
