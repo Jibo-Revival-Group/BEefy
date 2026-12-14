@@ -85,6 +85,52 @@ public sealed class MusicBrainzFactProviderTests
         Assert.Contains("primarytype:single", query);
     }
 
+    // Shapes from the live API (release search, release lookup with recordings, recording search).
+    private const string ReactorSearch = """
+        {"count":3,"releases":[
+          {"id":"later","title":"REACTOR","date":"2024-12-04","artist-credit":[{"name":"femtanyl"}],"release-group":{"primary-type":"EP"}},
+          {"id":"first","title":"REACTOR","date":"2024-11-14","artist-credit":[{"name":"femtanyl"}],"release-group":{"primary-type":"EP"}},
+          {"id":"tribute","title":"REACTOR","date":"2020","artist-credit":[{"name":"femtanyl fans"}],"release-group":{"primary-type":"Album"}}]}
+        """;
+    private const string ReactorRelease = """
+        {"title":"REACTOR","media":[{"tracks":[
+          {"position":1,"title":"IT’S TIME","artist-credit":[{"name":"femtanyl"}]},
+          {"position":2,"title":"WEIGHTLESS!","artist-credit":[{"name":"femtanyl"}]},
+          {"position":3,"title":"M3 N MIN3","artist-credit":[{"name":"femtanyl","joinphrase":" & "},{"name":"Danny Brown"}]}]},
+          {"tracks":[{"position":1,"title":"AND I’M GONE","artist-credit":[{"name":"femtanyl"}]}]}]}
+        """;
+
+    [Fact]
+    public async Task FindPlayableAsync_ReleaseIsItsTracksInOrder_SingleOrRecordingIsOneSong_ElseNull()
+    {
+        var asked = new List<string>();
+        var provider = Provider(uri =>
+        {
+            asked.Add(uri);
+            if (uri.Contains("/release/first")) return ReactorRelease;
+            if (uri.Contains("/release/?") && uri.Contains("reactor")) return ReactorSearch;
+            if (uri.Contains("/release/?") && uri.Contains("hello")) return """
+                {"releases":[{"id":"s","title":"Hello","artist-credit":[{"name":"Adele"}],"release-group":{"primary-type":"Single"}}]}
+                """;
+            if (uri.Contains("/release/?")) return """{"releases":[]}""";
+            if (uri.Contains("katamari")) return """{"recordings":[{"title":"KATAMARI","artist-credit":[{"name":"femtanyl"}]}]}""";
+            return uri.Contains("busy") ? "busy" : """{"recordings":[{"title":"Something Else","artist-credit":[{"name":"femtanyl"}]}]}""";
+        });
+
+        var reactor = await provider.FindPlayableAsync("reactor", "femtanyl");
+        Assert.Equal(("REACTOR", "femtanyl"), (reactor!.Title, reactor.Artist));
+        Assert.Equal(["IT’S TIME", "WEIGHTLESS!", "M3 N MIN3", "AND I’M GONE"], reactor.Tracks.Select(t => t.Title));
+        Assert.All(reactor.Tracks, t => Assert.Equal("femtanyl", t.Artist));
+        Assert.Contains(asked, uri => uri.Contains("/release/first?") && uri.Contains("inc=recordings"));
+
+        var single = await provider.FindPlayableAsync("hello", "adele");
+        Assert.Equal(("Hello", "Adele", 0), (single!.Title, single.Artist, single.Tracks.Count));
+        var song = await provider.FindPlayableAsync("katamari", "femtanyl");
+        Assert.Equal(("KATAMARI", "femtanyl", 0), (song!.Title, song.Artist, song.Tracks.Count));
+        Assert.Null(await provider.FindPlayableAsync("nothing like it", "femtanyl"));
+        Assert.Null(await provider.FindPlayableAsync("busy", "femtanyl"));
+    }
+
     private static MusicBrainzFactProvider Provider(Func<string, string> body) =>
         new(new HttpClient(new Handler(body)), NullLogger<MusicBrainzFactProvider>.Instance);
 

@@ -14,6 +14,11 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
     : IMusicBrainzFactProvider
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PlayTimeout = TimeSpan.FromSeconds(4); // up to two requests, a second apart
+
+    // MusicBrainz allows one request a second per client, across every robot this server talks for.
+    private static readonly SemaphoreSlim Pace = new(1, 1);
+    private static DateTime _lastRequestUtc;
 
     internal enum Ask { Released, Newest, AlbumCount }
 
@@ -96,6 +101,52 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
         }
     }
 
+    public async Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, CancellationToken cancellationToken = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(PlayTimeout);
+        try
+        {
+            var search = await GetAsync("https://musicbrainz.org/ws/2/release/?fmt=json&limit=25&query=" +
+                Uri.EscapeDataString($"release:\"{name}\" AND artist:\"{artist}\" AND status:official"), cts.Token);
+            // That artist's own release of exactly that name; studio releases before live/compilations, then the first out.
+            var releases = search.GetProperty("releases").EnumerateArray()
+                .Where(r => Same(Credit(r), artist) && Same(r.GetProperty("title").GetString(), name))
+                .OrderBy(r => r.GetProperty("release-group").TryGetProperty("secondary-types", out var s) && s.GetArrayLength() > 0)
+                .ThenBy(r => r.TryGetProperty("date", out var d) && d.GetString() is { Length: > 0 } date ? date : "9999", StringComparer.Ordinal)
+                .ToList();
+            var whole = releases.FirstOrDefault(r => r.GetProperty("release-group").TryGetProperty("primary-type", out var t) &&
+                                                     t.GetString() is "Album" or "EP");
+            if (whole.ValueKind != JsonValueKind.Undefined)
+            {
+                var release = await GetAsync($"https://musicbrainz.org/ws/2/release/{Uri.EscapeDataString(whole.GetProperty("id").GetString()!)}" +
+                    "?fmt=json&inc=recordings+artist-credits", cts.Token);
+                var tracks = release.GetProperty("media").EnumerateArray()
+                    .SelectMany(m => m.TryGetProperty("tracks", out var t) ? t.EnumerateArray().ToList() : [])
+                    .Select(t => (t.GetProperty("title").GetString() ?? "", Credit(t) ?? Credit(whole)!))
+                    .Where(t => t.Item1.Length > 0).ToList();
+                return tracks.Count == 0 ? null : new(whole.GetProperty("title").GetString()!, Credit(whole)!, tracks);
+            }
+
+            // A single of that name is the song itself.
+            if (releases.Count > 0) return new(releases[0].GetProperty("title").GetString()!, Credit(releases[0])!, []);
+            var songs = await GetAsync("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=25&query=" +
+                Uri.EscapeDataString($"recording:\"{name}\" AND artist:\"{artist}\""), cts.Token);
+            var song = songs.GetProperty("recordings").EnumerateArray()
+                .FirstOrDefault(r => Same(Credit(r), artist) && Same(r.GetProperty("title").GetString(), name));
+            return song.ValueKind == JsonValueKind.Undefined ? null : new(song.GetProperty("title").GetString()!, Credit(song)!, []);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("MusicBrainz play lookup failed: {Error}", exception.GetType().Name);
+            return null;
+        }
+    }
+
+    // The first credited artist ("femtanyl" for "femtanyl & Danny Brown"), which is what a YouTube channel is named for.
+    private static string? Credit(JsonElement item) =>
+        item.TryGetProperty("artist-credit", out var credit) && credit.GetArrayLength() > 0 ? credit[0].GetProperty("name").GetString() : null;
+
     private static string? Date(JsonElement group) =>
         group.TryGetProperty("first-release-date", out var d) && WikidataFactProvider.SpokenDate(d.GetString()) is not null ? d.GetString() : null;
 
@@ -104,12 +155,26 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
 
     private static string Key(string s) => Regex.Replace(Regex.Replace(s.ToLowerInvariant(), @"^the\s+", ""), @"[^\p{L}\p{N}]", "");
 
-    private async Task<JsonElement> GetAsync(string url, CancellationToken ct)
+    // MusicBrainz often answers "busy" (503) under load; one more paced try usually gets through.
+    private async Task<JsonElement> GetAsync(string url, CancellationToken ct, bool retry = true)
     {
+        await Pace.WaitAsync(ct);
+        try
+        {
+            var wait = _lastRequestUtc.AddSeconds(1) - DateTime.UtcNow;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+            _lastRequestUtc = DateTime.UtcNow;
+        }
+        finally
+        {
+            Pace.Release();
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         // MusicBrainz requires "app/version (contact)" and blocks anonymous clients.
         request.Headers.TryAddWithoutValidation("User-Agent", "5x1-BEefy/1.0 (https://5x1.com; zane@jiborevival.com)");
         using var response = await httpClient.SendAsync(request, ct);
+        if (retry && response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable) return await GetAsync(url, ct, false);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Jibo.Cloud.Application.Abstractions;
 using Jibo.Cloud.Application.Services;
 using Jibo.Cloud.Domain.Models;
 using Jibo.Cloud.Infrastructure.Content;
@@ -116,14 +117,54 @@ public sealed class MusicInteractionServiceTests
         Assert.Equal(intent, decision.IntentName);
     }
 
+    // "play reactor by femtanyl": a robot with the newer BEam gets the EP's tracks in order (YouTube only fetches each
+    // one); a song is just its MusicBrainz name; no match, or a robot on the released BEam, is today's YouTube search.
+    [Theory]
+    [InlineData("3.2.1", "release", "REACTOR", "femtanyl", "IT’S TIME|WEIGHTLESS!|M3 N MIN3")]
+    [InlineData("3.2.1", "song", "KATAMARI", "femtanyl", null)]
+    [InlineData("3.2.1", "none", "reactor", "femtanyl", null)]
+    [InlineData("3.2.0", "release", "reactor", "femtanyl", null)]
+    [InlineData(null, "release", "reactor", "femtanyl", null)]
+    public async Task MusicBrainz_QueuesReleasesOnlyForNewerRobots(string? release, string found, string title, string artist, string? tracks)
+    {
+        var brainz = new StubMusicBrainz(found);
+        var turn = Turn(found == "song" ? "play katamari by femtanyl" : "play reactor by femtanyl", release);
+        var plan = await new DemoConversationBroker(Service(brainz)).HandleTurnAsync(turn);
+        var entities = ResponsePlanToSocketMessagesMapper.Map(plan, turn, new CloudSession(), false)
+            .Select(message => JsonDocument.Parse(message.Text).RootElement.Clone())
+            .Single(message => message.GetProperty("type").GetString() == "LISTEN").GetProperty("data").GetProperty("nlu").GetProperty("entities");
+        Assert.Equal(title, entities.GetProperty("query").GetString());
+        Assert.Equal(artist, entities.GetProperty("artist").GetString());
+        Assert.Equal(tracks, entities.TryGetProperty("tracks", out var queue)
+            ? string.Join("|", queue.EnumerateArray().Select(t => t.GetProperty("title").GetString())) : null);
+        if (tracks is not null) Assert.Equal("femtanyl", queue[2].GetProperty("artist").GetString());
+        Assert.Equal(release == "3.2.1", brainz.Asked);
+    }
+
+    private sealed class StubMusicBrainz(string found) : IMusicBrainzFactProvider
+    {
+        public bool Asked { get; private set; }
+        public Task<string?> AnswerAsync(string question, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, CancellationToken cancellationToken = default)
+        {
+            Asked = true;
+            return Task.FromResult(found switch
+            {
+                "release" => new MusicBrainzPlayable("REACTOR", "femtanyl", [("IT’S TIME", "femtanyl"), ("WEIGHTLESS!", "femtanyl"), ("M3 N MIN3", "femtanyl")]),
+                "song" => new MusicBrainzPlayable("KATAMARI", "femtanyl", []),
+                _ => (MusicBrainzPlayable?)null
+            });
+        }
+    }
+
     private static TurnContext Turn(string text, string? release = "BEam.1.0.0") => new()
     {
         RawTranscript = text, NormalizedTranscript = text, InputMode = TurnInputMode.DirectText,
         FirmwareVersion = release, DeviceId = "music-test", Attributes = new Dictionary<string, object?> { ["transID"] = "music-turn" }
     };
-    private static JiboInteractionService Service() => new(
+    private static JiboInteractionService Service(IMusicBrainzFactProvider? musicBrainz = null) => new(
         new JiboExperienceContentCache(new InMemoryJiboExperienceContentRepository()),
-        new FirstRandomizer(), new InMemoryPersonalMemoryStore());
+        new FirstRandomizer(), new InMemoryPersonalMemoryStore(), musicBrainzFactProvider: musicBrainz);
     private sealed class FirstRandomizer : IJiboRandomizer
     {
         public T Choose<T>(IReadOnlyList<T> items) => items[0];

@@ -4,4 +4,13 @@ public interface IMusicBrainzFactProvider
 {
     /// <summary>A one-sentence answer for a music question ("how many albums does adele have"), or null.</summary>
     Task<string?> AnswerAsync(string question, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// "play &lt;name&gt; by &lt;artist&gt;" as MusicBrainz knows it: an album or EP with its tracks in order, a song (no
+    /// tracks), or null when nothing by that artist has exactly that name.
+    /// </summary>
+    Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, CancellationToken cancellationToken = default) =>
+        Task.FromResult<MusicBrainzPlayable?>(null);
 }
+
+public sealed record MusicBrainzPlayable(string Title, string Artist, IReadOnlyList<(string Title, string Artist)> Tracks);
