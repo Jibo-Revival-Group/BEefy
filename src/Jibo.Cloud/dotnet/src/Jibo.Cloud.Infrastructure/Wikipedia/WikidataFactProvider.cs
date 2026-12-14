@@ -27,6 +27,8 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
         (Q(@"where (?:was|is) (?<s>.+) born"), "P19", "{s} was born in {v}."),
         (Q(@"when did (?<s>.+) die"), "P570", "{s} died {at} {v}."),
         (Q(@"how old is (?<s>.+)"), "age", "{s} is {v} years old."),
+        // "when is the next spaceballs": the sequel (followed by, P156) and its release date.
+        (Q(@"when (?:is|does|will) the (?:next|new) (?<s>.+?)(?: (?:movie|film|book|game|one))?(?: (?:come|coming|be) out| out| be released| released)?"), "next", ""),
         (Q(@"what is the capital (?:city )?of (?<s>.+)"), "P36", "The capital of {s} is {v}."),
         (Q(@"(?:what is the population of|how many people live in) (?<s>.+)"), "P1082", "{s} has a population of {v}."),
         (Q(@"who (?:wrote|is the author of) (?<s>.+)"), "P50", "{s} was written by {v}."),
@@ -74,6 +76,7 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
     {
         var text = Regex.Replace(question.ToLowerInvariant(), @"[?.!,]", " ");
         text = Regex.Replace(text, @"\bwhat's\b", "what is");
+        text = Regex.Replace(text, @"\bwhen's\b", "when is");
         text = Regex.Replace(text, @"^\s*(?:hey )?jibo\b|\b(?:do you know|can you tell me|could you tell me|tell me|please)\b", " ");
         return string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
@@ -134,6 +137,7 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
                 property = props[0].GetProperty("id").GetString()!;
             }
 
+            if (property == "next") return await NextReleaseAsync(id, cts.Token);
             var value = property == "age"
                 ? await AgeAsync(id, cts.Token)
                 : await ValueAsync(id, property, cts.Token);
@@ -165,6 +169,28 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
         var today = DateTime.UtcNow.Date;
         var age = today.Year - date.Year - (today < date.AddYears(today.Year - date.Year) ? 1 : 0);
         return age.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private async Task<string?> NextReleaseAsync(string id, CancellationToken ct)
+    {
+        // "Next" = the newest in the series, so walk "followed by" to its end (Toy Story -> ... -> Toy Story 5).
+        string? nid = null;
+        for (var hop = 0; hop < 6; hop++)
+        {
+            var next = (await ClaimsAsync(nid ?? id, "P156", ct)).FirstOrDefault();
+            if (next.ValueKind == JsonValueKind.Undefined || !next.TryGetProperty("id", out var nextId)) break;
+            nid = nextId.GetString()!;
+        }
+
+        if (nid is null) return null;
+        if ((await LabelsAsync([nid], ct)).GetValueOrDefault(nid) is not { } name) return null;
+        var date = (await ClaimsAsync(nid, "P577", ct))
+            .OrderBy(d => d.GetProperty("time").GetString(), StringComparer.Ordinal).FirstOrDefault();
+        if (date.ValueKind == JsonValueKind.Undefined) return $"The next one is {name}, but it doesn't have a release date yet.";
+        var time = date.GetProperty("time").GetString()!;
+        if (FormatTime(time, date.GetProperty("precision").GetInt32()) is not { } spoken) return null;
+        var future = string.CompareOrdinal(time.TrimStart('+')[..10], DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) > 0;
+        return $"{name} {(future ? "comes" : "came")} out {(spoken.Contains(',') ? "on" : "in")} {spoken}.";
     }
 
     private async Task<string?> ValueAsync(string id, string property, CancellationToken ct)
@@ -255,10 +281,12 @@ public sealed class WikidataFactProvider(HttpClient httpClient, ILogger<Wikidata
 
     private async Task<Dictionary<string, string>> LabelsAsync(IEnumerable<string> ids, CancellationToken ct)
     {
-        var doc = await GetAsync($"{Api}&action=wbgetentities&props=labels&languages=en&ids={string.Join('|', ids)}", ct);
+        var doc = await GetAsync($"{Api}&action=wbgetentities&props=labels&languages=en|mul&ids={string.Join('|', ids)}", ct);
         var names = new Dictionary<string, string>();
         foreach (var entity in doc.GetProperty("entities").EnumerateObject())
-            if (entity.Value.TryGetProperty("labels", out var labels) && labels.TryGetProperty("en", out var en))
+            // Newer items often only have a "mul" (all languages) name.
+            if (entity.Value.TryGetProperty("labels", out var labels) &&
+                (labels.TryGetProperty("en", out var en) || labels.TryGetProperty("mul", out en)))
                 names[entity.Name] = en.GetProperty("value").GetString()!;
         return names;
     }

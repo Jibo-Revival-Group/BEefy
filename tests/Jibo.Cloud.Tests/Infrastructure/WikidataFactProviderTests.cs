@@ -102,6 +102,19 @@ public sealed class WikidataFactProviderTests
     }
 
     [Fact]
+    public async Task AnswerAsync_NextFollowsSequelToItsReleaseDate()
+    {
+        var provider = Provider(uri =>
+            uri.Contains("action=wbsearchentities") ? """{"search":[{"id":"Q498442","label":"Spaceballs"}]}""" :
+            uri.Contains("property=P156") ? """{"claims":{"P156":[{"rank":"normal","mainsnak":{"datavalue":{"value":{"id":"Q126734353"}}}}]}}""" :
+            uri.Contains("action=wbgetentities") ? """{"entities":{"Q126734353":{"labels":{"mul":{"value":"Spaceballs: The New One"}}}}}""" :
+            """{"claims":{"P577":[{"rank":"normal","mainsnak":{"datavalue":{"value":{"time":"+2999-04-23T00:00:00Z","precision":11}}}}]}}""");
+
+        Assert.Equal("Spaceballs: The New One comes out on April 23, 2999.",
+            await provider.AnswerAsync("when's the next spaceballs"));
+    }
+
+    [Fact]
     public async Task AnswerAsync_ReadsPreferredItemValueByName()
     {
         var provider = Provider(uri =>
