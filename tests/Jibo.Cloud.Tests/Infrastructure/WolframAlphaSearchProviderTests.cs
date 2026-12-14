@@ -197,18 +197,17 @@ public sealed class WolframAlphaSearchProviderTests
     [Fact]
     public async Task SearchAsync_AsksTheTextApiAlongsideTheSpokenApi()
     {
-        // Each Wolfram call takes 400 ms. Asked one after the other, a Spoken miss plus the text API is 800 ms.
+        // Each Wolfram call takes 400 ms; asked alongside, both are in flight at once (wall time is flaky on CI).
         var handler = new DelayedHttpMessageHandler(TimeSpan.FromMilliseconds(400), request =>
             request.RequestUri!.AbsolutePath.Contains("llm-api")
                 ? TextResponse("Input interpretation:\nDetroit Lions\n\nResult:\nwon 24 to 6\n")
                 : new HttpResponseMessage(HttpStatusCode.NotImplemented));
         var provider = CreateProvider(handler);
 
-        var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = await provider.SearchAsync(CreateRequest("when did the detroit lions play"));
 
         Assert.Equal("Detroit Lions is won 24 to 6.", result!.AnswerText);
-        Assert.True(watch.ElapsedMilliseconds < 700, $"took {watch.ElapsedMilliseconds} ms");
+        Assert.Equal(2, handler.MaxInFlight);
     }
 
     [Fact]
@@ -244,10 +243,18 @@ public sealed class WolframAlphaSearchProviderTests
     private sealed class DelayedHttpMessageHandler(TimeSpan delay, Func<HttpRequestMessage, HttpResponseMessage> responseFactory, TimeSpan? textApiDelay = null)
         : HttpMessageHandler
     {
+        private int _inFlight;
+        public int MaxInFlight { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            await Task.Delay(request.RequestUri!.AbsolutePath.Contains("llm-api") ? textApiDelay ?? delay : delay, cancellationToken);
-            return responseFactory(request);
+            lock (this) MaxInFlight = Math.Max(MaxInFlight, ++_inFlight);
+            try
+            {
+                await Task.Delay(request.RequestUri!.AbsolutePath.Contains("llm-api") ? textApiDelay ?? delay : delay, cancellationToken);
+                return responseFactory(request);
+            }
+            finally { lock (this) _inFlight--; }
         }
     }
 
