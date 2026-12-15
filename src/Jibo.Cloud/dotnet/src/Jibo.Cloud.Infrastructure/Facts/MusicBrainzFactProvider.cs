@@ -182,8 +182,18 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
 
     private static double OnRelease(JsonElement recording, string album) =>
         recording.TryGetProperty("releases", out var releases)
-            ? releases.EnumerateArray().Select(r => Fit(album, r.TryGetProperty("title", out var t) ? t.GetString() : null)).DefaultIfEmpty(0).Max()
+            ? releases.EnumerateArray().Select(r => Album(album, r.TryGetProperty("title", out var t) ? t.GetString() : null)).DefaultIfEmpty(0).Max()
             : 0;
+
+    // An album also fits without a soundtrack tail or a bracketed note ("Super Mario Odyssey Original Sound Track",
+    // "Inside (The Songs)"), as BEam's beacon/lib/plex.js albumFit (keep in step).
+    private static readonly Regex Soundtrack = new(@"\s*(?:[-\u2013\u2014:]\s*)?\b(?:(?:the\s+)?original\s+)?(?:(?:game|motion\s+picture|video\s+game)\s+)?(?:sound\s*track|ost|score)\b.*$", RegexOptions.IgnoreCase);
+    internal static double Album(string spoken, string? actual)
+    {
+        if (actual is null) return 0;
+        var core = Soundtrack.Replace(Regex.Replace(actual, @"\s*[(\[][^()\[\]]*[)\]]\s*$", ""), "").Trim();
+        return Math.Max(Fit(spoken, actual, sounds: true), core.Length > 0 && core != actual ? 0.98 * Fit(spoken, core, sounds: true) : 0);
+    }
 
     private static string Words(string s) => Regex.Replace(s, @"[^\p{L}\p{N}]+", " ").Trim();
     private static string Fuzzy(string s) => string.Join(" ", Words(s).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w + "~"));

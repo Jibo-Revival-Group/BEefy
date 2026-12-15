@@ -161,6 +161,14 @@ public sealed class MusicBrainzFactProviderTests
         Assert.Equal("Hello", (await provider.FindPlayableAsync("hello", "adele"))!.Title);
     }
 
+    [Theory]
+    [InlineData("super mario odyssey", "Super Mario Odyssey Original Sound Track", true)]
+    [InlineData("inside", "Inside (The Songs)", true)]
+    [InlineData("deltarune chapter 1", "DELTARUNE Chapter 1 OST", true)]
+    [InlineData("mario", "Super Mario 64 Original Soundtrack", false)]
+    public void Album_FitsWithoutSoundtrackTailOrBracketedNote(string spoken, string actual, bool fits) =>
+        Assert.True(MusicBrainzFactProvider.Album(spoken, actual) > 0.9 == fits, actual);
+
     // Live shapes (Dec 2026) for "play reflections by alyzea": the single is spelled "r e f l e c t i o n s", another
     // artist has the same spaced title, and the robot's speech recognition rarely spells "alyzea" right.
     private const string ReflectionsRecordings = """
