@@ -24,6 +24,8 @@ from urllib.parse import urlparse
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
+from nlu import MAX_TEXT, Nlu
+
 LOG = logging.getLogger("BEefyER")
 VERSION = 1
 MAX_MESSAGE = 65536
@@ -39,6 +41,9 @@ CHAT_ID_RETENTION = 300
 # Backup end of speech for noise Silero never calls silence (music, fans, TV) and quiet or one-word
 # replies it never confirms as speech: recognized words, then this much more processed audio with none.
 STABLE_ENDPOINT_SECONDS = 1.2
+# BEefy waits ~300 ms for a sentence match; an answer later than this is useless.
+NLU_TIMEOUT = 1.0
+MAX_NLU_REQUESTS = 4
 
 
 def available_cpu_count() -> int:
@@ -87,6 +92,7 @@ class Config:
     vad_model: str = str(Path(__file__).resolve().parent / "models" / "silero-v6.2.1.onnx")
     vad_silence_ms: int = 320
     chat_enabled: bool = False
+    nlu_bank: str = ""
 
     @property
     def resolved_model(self):
@@ -297,8 +303,10 @@ class Turn:
 
 
 class WorkerConnection:
-    def __init__(self, config: Config, socket, generation: str, vad_factory=None):
+    def __init__(self, config: Config, socket, generation: str, vad_factory=None, nlu: Nlu | None = None):
         self.config = config
+        self.nlu = nlu
+        self.nlu_tasks = set()
         self.socket = socket
         self.generation = generation
         self.turns: dict[str, Turn] = {}
@@ -422,6 +430,28 @@ class WorkerConnection:
         self.chats[request_id] = task
         task.add_done_callback(lambda task, rid=request_id: self.chat_cleanup(rid, task))
 
+    def start_nlu(self, event):
+        request_id, text = event.get("requestId"), event.get("text")
+        if (set(event) != {"version", "generation", "type", "requestId", "text"} or not isinstance(request_id, str)
+                or re.fullmatch("[0-9a-f]{32}", request_id) is None or not isinstance(text, str)):
+            raise ValueError("Invalid NLU request")
+        if self.nlu is None or not text.strip() or len(text) > MAX_TEXT or len(self.nlu_tasks) >= MAX_NLU_REQUESTS:
+            self.send("nlu_error", requestId=request_id, code="unavailable" if self.nlu is None else "rejected")
+            return
+        async def run():
+            try:
+                intent, score = await self.nlu.match(text, NLU_TIMEOUT)
+                self.send("nlu_result", requestId=request_id, intent=intent, score=score)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                # Never log the text.
+                self.send("nlu_error", requestId=request_id,
+                          code="timeout" if isinstance(error, TimeoutError) else "unavailable")
+        task = asyncio.create_task(run())
+        self.nlu_tasks.add(task)
+        task.add_done_callback(self.nlu_tasks.discard)
+
     def send(self, kind: str, **fields):
         if self.closed:
             return
@@ -430,12 +460,13 @@ class WorkerConnection:
             if len(frame.encode("utf-8")) > MAX_MESSAGE:
                 self.failed.set()
                 return
-            queue = self.chat_outgoing if kind.startswith("chat_") else self.outgoing
+            side = kind.startswith(("chat_", "nlu_"))
+            queue = self.chat_outgoing if side else self.outgoing
             queue.put_nowait(frame)
             self.outgoing_ready.set()
         except asyncio.QueueFull:
-            # A rejected chat request must never tear down ongoing ASR.
-            if not kind.startswith("chat_"):
+            # A rejected chat or NLU reply must never tear down ongoing ASR.
+            if not side:
                 self.failed.set()
 
     def validate(self, event: dict):
@@ -480,6 +511,9 @@ class WorkerConnection:
                 continue
             if kind == "chat_start":
                 self.start_chat(event, raw)
+                continue
+            if kind == "nlu":
+                self.start_nlu(event)
                 continue
             if kind == "chat_cancel":
                 request_id = event.get("requestId")
@@ -534,7 +568,8 @@ class WorkerConnection:
                   threads=self.config.inference_threads if self.config.start_runtime else None,
                   rightContext=self.config.right_context if self.config.start_runtime else None,
                   independentEndpointing=self.vad_factory is not None,
-                  **({"chatModel": "gemma3:4b", "chatCapacity": 1} if self.config.chat_enabled else {}))
+                  **({"chatModel": "gemma3:4b", "chatCapacity": 1} if self.config.chat_enabled else {}),
+                  **({"nlu": True} if self.nlu is not None else {}))
         try:
             async with asyncio.TaskGroup() as group:
                 group.create_task(self.writer())
@@ -542,7 +577,7 @@ class WorkerConnection:
                 group.create_task(self.watch_failure())
         finally:
             self.closed = True
-            tasks = [turn.task for turn in self.turns.values()] + list(self.chats.values())
+            tasks = [turn.task for turn in self.turns.values()] + list(self.chats.values()) + list(self.nlu_tasks)
             for task in tasks:
                 if not task.cancelling():
                     task.cancel()
@@ -572,6 +607,8 @@ async def serve(config: Config):
         from vad import SileroVad
         vad_factory = SileroVad(config.vad_model)
         LOG.info("Independent Silero EOS ready silenceMs=%s", config.vad_silence_ms)
+    nlu = Nlu(config.nlu_bank) if config.nlu_bank else None
+    nlu_start = asyncio.create_task(nlu.start(LOG)) if nlu else None
     runtime = None
     if config.start_runtime:
         port = urlparse(config.runtime_url).port or 80
@@ -607,7 +644,7 @@ async def serve(config: Config):
                         raise ValueError("Invalid BEefy greeting")
                     LOG.info("Connected to BEefy; streaming model ready: %s", model)
                     retry = 1.0
-                    await WorkerConnection(config, socket, hello["generation"], vad_factory).run(model)
+                    await WorkerConnection(config, socket, hello["generation"], vad_factory, nlu).run(model)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
@@ -615,6 +652,8 @@ async def serve(config: Config):
             await asyncio.sleep(retry + random.uniform(0, retry * 0.2))
             retry = min(30, retry * 2)
     finally:
+        if nlu_start is not None:
+            nlu_start.cancel()
         if runtime is not None and runtime.returncode is None:
             runtime.terminate()
             try:
@@ -650,7 +689,8 @@ def config_from_env(args) -> Config:
         vad_enabled=os.environ.get("BEEFYER_VAD_ENABLED", "true").lower() not in {"false", "0", "no"},
         vad_model=os.environ.get("BEEFYER_VAD_MODEL", Config.vad_model),
         vad_silence_ms=int(os.environ.get("BEEFYER_VAD_SILENCE_MS", "320")),
-        chat_enabled=os.environ.get("BEEFYER_CHAT_ENABLED", "").lower() == "true")
+        chat_enabled=os.environ.get("BEEFYER_CHAT_ENABLED", "").lower() == "true",
+        nlu_bank=os.environ.get("BEEFYER_NLU_BANK", ""))
 
 
 async def main_async(config):

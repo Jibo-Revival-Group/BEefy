@@ -20,6 +20,10 @@ public sealed class BeefyErOptions
     public TimeSpan StallTimeout { get; set; } = TimeSpan.FromSeconds(4);
     /// <summary>After a stall, new turns use local recognition for this long instead of waiting on the worker.</summary>
     public TimeSpan StallCooldown { get; set; } = TimeSpan.FromSeconds(30);
+    /// <summary>Minimum similarity for a worker sentence match to replace the chat fall-through. Tuned on held-out failed
+    /// requests for near-zero wrong actions (0.84: 0.13% of no-meaning requests grabbed, 0 wrong intents).</summary>
+    public double NluMinScore { get; set; } = 0.84;
+    public TimeSpan NluTimeout { get; set; } = TimeSpan.FromMilliseconds(300);
 
     public void Validate()
     {

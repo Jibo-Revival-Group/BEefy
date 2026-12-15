@@ -125,3 +125,21 @@ remains occupied until HTTP cleanup completes, including after repeated cancels.
 Disconnect cancels and awaits all generation-owned chat tasks before reconnect;
 no task is transferred to a successor connection. Closing the HTTP client is
 not a guarantee about the timing of Ollama's server-side compute cancellation.
+
+## Optional NLU sentence-matching extension
+
+With `BEEFYER_NLU_BANK=/opt/BEefyER/nlu-bank.txt`, `ready` adds `nlu: true` and
+the worker embeds every bank phrase once at start through the local Ollama
+(`all-minilm:33m`, `num_thread: 2`, `/api/embed` on localhost:11434) and keeps
+the vectors in memory. BEefy asks only for turns its local NLU sent to chat.
+
+| Direction | Type | Additional fields |
+| --- | --- | --- |
+| BEefy → worker | `nlu` | `requestId` (32 lowercase hex), `text` (≤ 500 characters) |
+| Worker → BEefy | `nlu_result` | `requestId`, `intent` (nearest example's label, `none` = known out-of-scope), `score` (cosine similarity) |
+| Worker → BEefy | `nlu_error` | `requestId`, `code`: `unavailable` (bank not built yet), `rejected` (empty/long text or 4 requests in flight), `timeout` (1 s) |
+
+Replies use the chat side queue, so a full queue never fails ASR. BEefy waits
+`NluTimeout` (300 ms), accepts a label only at or above `NluMinScore` (0.84)
+and only if it is a catalog intent (`mim:<MIM>` = that scripted line), and
+otherwise keeps today's chat fall-through. Text is never logged.

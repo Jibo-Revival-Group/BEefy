@@ -109,10 +109,15 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton(JevNluOptions.Resolve(configuration));
         services.AddHttpClient("jev-nlu", client => client.Timeout = Timeout.InfiniteTimeSpan);
-        services.AddSingleton<INluClassifier>(provider => new JevNluClassifier(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient("jev-nlu"),
-            provider.GetRequiredService<JevNluOptions>(),
-            provider.GetRequiredService<ILogger<JevNluClassifier>>(),
+        services.AddSingleton<INluClassifier>(provider => new BeefyErNluClassifier(
+            provider.GetRequiredService<BeefyErBroker>(),
+            provider.GetRequiredService<BeefyErOptions>(),
+            provider.GetRequiredService<ILogger<BeefyErNluClassifier>>(),
+            new JevNluClassifier(
+                provider.GetRequiredService<IHttpClientFactory>().CreateClient("jev-nlu"),
+                provider.GetRequiredService<JevNluOptions>(),
+                provider.GetRequiredService<ILogger<JevNluClassifier>>(),
+                provider.GetRequiredService<ITransportMetrics>()),
             provider.GetRequiredService<ITransportMetrics>()));
         services.AddSingleton(asrCorrectionOptions);
         services.AddSingleton<LocalAsrCorrectionModel>();

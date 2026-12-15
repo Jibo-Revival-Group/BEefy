@@ -244,9 +244,10 @@ public sealed partial class BeefyErBroker(BeefyErOptions options, ILogger<BeefyE
                 connection.IndependentEndpointing = message.IndependentEndpointing;
                 connection.ChatModel = message.ChatModel;
                 connection.ChatCapacity = message.ChatModel == "gemma3:4b" && message.ChatCapacity == 1 ? 1 : 0;
+                connection.Nlu = message.Nlu;
                 connection.Ready = true;
             }
-            logger.LogInformation("BEefyER ready model={Model} capacity={Capacity}", connection.Model, connection.Capacity);
+            logger.LogInformation("BEefyER ready model={Model} capacity={Capacity} nlu={Nlu}", connection.Model, connection.Capacity, connection.Nlu);
             return;
         }
         if (!connection.Ready) throw new InvalidDataException("Worker is not ready.");
@@ -264,6 +265,12 @@ public sealed partial class BeefyErBroker(BeefyErOptions options, ILogger<BeefyE
                     else chat.Completion.TrySetException(new FreeAgentRelayException("upstream", 502));
                 }
             }
+            return;
+        }
+        if (message.Type is "nlu_result" or "nlu_error")
+        {
+            if (message.RequestId is not null && connection.NluRequests.TryRemove(message.RequestId, out var pending))
+                pending.TrySetResult(message.Type == "nlu_result" ? new(message.Intent, message.Score) : new(null, 0));
             return;
         }
         if (message.StreamId is not null && connection.Sessions.TryGetValue(message.StreamId, out var session))
@@ -285,6 +292,8 @@ public sealed partial class BeefyErBroker(BeefyErOptions options, ILogger<BeefyE
         public string? ChatModel;
         public int ChatCapacity;
         public PendingChat? Chat;
+        public bool Nlu;
+        public readonly ConcurrentDictionary<string, TaskCompletionSource<NluMatch>> NluRequests = new();
         public int? Threads;
         public int? RightContext;
         public bool IndependentEndpointing;
@@ -325,6 +334,7 @@ public sealed partial class BeefyErBroker(BeefyErOptions options, ILogger<BeefyE
                 chat.Completion.TrySetException(new FreeAgentRelayException("free_unavailable", 503));
             }
             foreach (var session in Sessions.Values) session.Fail(reason);
+            foreach (var pending in NluRequests.Values) pending.TrySetResult(new(null, 0));
             Outgoing.Writer.TryComplete();
             ChatOutgoing.Writer.TryComplete();
         }
@@ -358,4 +368,7 @@ internal sealed class BeefyErMessage
     public int? Threads { get; set; }
     public int? RightContext { get; set; }
     public bool IndependentEndpointing { get; set; }
+    public bool Nlu { get; set; }
+    public string? Intent { get; set; }
+    public double Score { get; set; }
 }

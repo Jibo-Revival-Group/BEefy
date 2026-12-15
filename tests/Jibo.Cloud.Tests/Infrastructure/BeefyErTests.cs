@@ -6,6 +6,8 @@ using Jibo.Cloud.Api.Hosting;
 using Jibo.Cloud.Application.Abstractions;
 using Jibo.Cloud.Domain.Models;
 using Jibo.Cloud.Infrastructure.Audio;
+using Jibo.Cloud.Infrastructure.Nlu;
+using Moq;
 using Jibo.Runtime.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -664,6 +666,75 @@ public sealed class BeefyErTests
         await Task.Delay(50);
         Assert.Null(worker.Broker.TryCreate("robot-b", "turn-1", null));
         Assert.False(live!.Failed);
+    }
+
+    private static async Task<(Harness Harness, BeefyErNluClassifier Classifier, Mock<INluClassifier> Jev)> NluWorker(
+        bool nlu = true, BeefyErOptions? options = null)
+    {
+        options ??= Options();
+        var harness = await Harness.Connect(options);
+        harness.Socket.Push(new BeefyErMessage { Type = "ready", Generation = harness.Generation, Model = "nemotron-test", Capacity = 1, Nlu = nlu });
+        await Until(() => JsonSerializer.SerializeToElement(harness.Broker.Status).GetProperty("ready").GetBoolean());
+        var jev = new Mock<INluClassifier>(MockBehavior.Strict);
+        return (harness, new BeefyErNluClassifier(harness.Broker, options, NullLogger<BeefyErNluClassifier>.Instance, jev.Object), jev);
+    }
+
+    [Theory]
+    [InlineData("dance", 0.84, "dance")]
+    [InlineData("mim:RA_JBO_ShowSnowglobe", 0.95, "scripted/RA_JBO_ShowSnowglobe/")]
+    [InlineData("dance", 0.83, null)]
+    [InlineData("none", 0.99, null)]
+    [InlineData("not_a_catalog_intent", 0.99, null)]
+    public async Task WorkerSentenceMatchReplacesJevOnlyAboveTheThreshold(string label, double score, string? expected)
+    {
+        var (harness, classifier, _) = await NluWorker();
+        await using var lease = harness;
+        var classify = classifier.ClassifyAsync("could you do a little dance");
+        var request = await harness.Socket.ReadJson("nlu");
+        Assert.Equal("could you do a little dance", request.Text);
+        harness.Socket.Push(new BeefyErMessage { Type = "nlu_result", Generation = harness.Generation, RequestId = request.RequestId, Intent = label, Score = score });
+        var result = await classify;
+        if (expected is null) { Assert.Null(result); return; }
+        Assert.StartsWith(expected, result!.Intent);
+        Assert.True(NluIntentCatalog.IsSupported(result.Intent));
+        Assert.Equal(("beefyer", score), (result.Provider, result.Probability));
+    }
+
+    [Fact]
+    public async Task SilentWorkerTimesOutWithoutAskingJevOrHurtingAsr()
+    {
+        var options = Options();
+        options.NluTimeout = TimeSpan.FromMilliseconds(50);
+        var (harness, classifier, _) = await NluWorker(options: options);
+        await using var lease = harness;
+        Assert.Null(await classifier.ClassifyAsync("do a dance").WaitAsync(TimeSpan.FromSeconds(5)));
+        harness.Socket.Push(new BeefyErMessage { Type = "nlu_error", Generation = harness.Generation, RequestId = "late", Code = "timeout" });
+        Assert.NotNull(await harness.Create());
+    }
+
+    [Fact]
+    public async Task WithoutAnNluWorkerTheOldClassifierAnswers()
+    {
+        var (harness, classifier, jev) = await NluWorker(nlu: false);
+        await using var lease = harness;
+        var old = new NluClassification("dance", 0.9, "jev", "jev-test");
+        jev.Setup(j => j.ClassifyAsync("do a dance", It.IsAny<CancellationToken>())).ReturnsAsync(old);
+        Assert.Same(old, await classifier.ClassifyAsync("do a dance"));
+        var disconnected = new BeefyErNluClassifier(new BeefyErBroker(Options(), NullLogger<BeefyErBroker>.Instance), Options(),
+            NullLogger<BeefyErNluClassifier>.Instance, jev.Object);
+        Assert.Same(old, await disconnected.ClassifyAsync("do a dance"));
+    }
+
+    [Fact]
+    public void ShippedNluBankUsesOnlyCatalogIntents()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(dir.FullName, "BEefyER", "nlu-bank.txt"))) dir = dir.Parent!;
+        var labels = File.ReadLines(Path.Combine(dir.FullName, "BEefyER", "nlu-bank.txt"))
+            .Where(line => line.Contains(": ") && !line.StartsWith('#')).Select(line => line[..line.IndexOf(": ", StringComparison.Ordinal)].Trim()).ToArray();
+        Assert.True(labels.Length > 100);
+        Assert.Contains("none", labels);
+        Assert.Empty(labels.Where(label => label != "none" && BeefyErNluClassifier.CatalogKey(label) is null));
     }
 
     private static async Task Until(Func<bool> predicate)

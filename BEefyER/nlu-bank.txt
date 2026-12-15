@@ -1,0 +1,140 @@
+# BEefyER sentence-matching bank: label: phrase; phrase; ...
+# Labels are BEefy NLU catalog keys (mim:<MIM> = that original scripted line); none = known out-of-scope, never acted on.
+# Every phrase is invented for this file: never paste real user transcripts here.
+introductions: add a new person to your loop; could you add me to your loop; put someone new in your loop; add one more user please; i want to add a family member; let's add a new person to your memory; learn someone new; can you learn my face; learn my face and voice; let's do face and voice enrollment; meet my brother and add him; add my wife to your people; how do i add someone to the loop; enroll a new person; add me to your family
+update_last: did you get an update jibo; did you get updated recently; what came in your latest update; what did the last update change; tell me about your new update; what's new in the update; what kind of update did you get; what new features did you get; what are your newest features; how did your update go; what changed in your recent upgrade; tell us about your upgrade; what's new with you after the update
+native/settings/updates: please check for updates; check if you have any updates; look for new updates; download your updates; is your software up to date; do you need an update; are there any updates for you; install the latest update; is there a new update available; please update yourself
+native/surprises-ota/releaseNotes: show me the release notes; what's in this release; show me your new features
+cloud_version: what software version are you on; what version are you running; tell me your version number; which version of the software do you have; what build are you on; what version of beam do you have
+twerk: can you twerk; twerk for me; do a twerk; show me your twerk; please twerk
+dance: dance for me; can you dance for me please; do a dance; do one more dance; do a fancy dance; do a ballet dance; could you dance the waltz; can you do a salsa; dance to a different song; show me some dance moves; bust a move; dance again please; let's see you dance; would you like to dance with me
+robot_can_dance: can you dance; are you able to dance; do you know how to dance
+spin_around: spin around; do a spin for me; spin in a circle; turn all the way around; do a full turn; do a three sixty; spin around for me
+turn_around: turn around; turn the other way; face the other direction; turn a hundred eighty degrees; turn your back
+robot_can_play_guitar: could you play the guitar; play the guitar for me; do you play guitar; play us a song on your guitar; strum your guitar; can you play guitar for us
+mim:RA_JBO_ShowSnowglobe: be a snow globe for me; can you become a snow globe; turn into a snow globe; show me your snow globe; can you be a snow globe; make yourself a snow globe; do the snow globe
+mim:RA_JBO_ShowChristmasCookiesMilk: may i have some cookies and milk; give me cookies and milk; show me milk and cookies; i'd like milk and cookies
+mim:RA_JBO_LeaveSantaCookiesAndMilk: leave cookies and milk for santa; let's leave santa some cookies and milk; put out milk and cookies for santa
+mim:RA_JBO_ShowHotCocoa: make me some hot cocoa; can i have a cup of hot chocolate; give me some cocoa; show me hot cocoa
+mim:RA_JBO_ShowFlowering: give me some flowers jibo; can you get me a flower; make me a bouquet of flowers; give me a bouquet; can i have some flowers please; show me some flowers
+mim:RA_JBO_ShowSantaTracker: scan the sky for santa; track santa claus; where is santa right now; search for santa; check where santa is; look for santa
+mim:JF_AreThereMonsters: are there any monsters here; scan for monsters; check for monsters under the bed; look around for monsters; are there monsters in the house; search my room for monsters
+mim:JF_PodBayDoors: open the pod bay doors jibo; open the pod bay doors hal; close the pod bay doors please; please open the pod bay doors
+mim:RA_JBO_ShowEmoji: show me a fun emoji; could you show me an emoji; show another emoji; show me an emoji of a cat
+mim:RA_JBO_MakePizza: make a pizza; make yourself a pizza; make me a pizza; bake a pizza for yourself; make another pizza; cook a pizza
+pizza: make a pizza for yourself; can you make pizza; let's make pizza
+mim:RA_JBO_StaringContest: let's have a staring contest; staring contest; do a staring contest with me
+mim:RA_JBO_MagicTrick: do a magic trick; show me a magic trick; do some magic for us; could you do a trick for me
+mim:RA_JBO_ThrowSnowball: throw a snowball jibo; throw a snowball at me
+mim:RA_JBO_ShowSnowman: build a snowman; make me a snowman; show me a snowman
+mim:RA_JBO_ShowGhost: show me a spooky ghost; be a ghost
+mim:RN_IsThereAGhostHere: is there a ghost here; scan the room for ghosts; are there ghosts in this house
+mim:RA_JBO_ShowCat: show me a cat; show me a kitten
+mim:RA_JBO_DrawPicture: draw me a picture; make a drawing; paint a picture; show me something you drew
+mim:RA_JBO_Fart: can you fart; do a fart; make a fart noise
+mim:RA_JBO_Burp: can you burp; do a burp
+mim:JF_MayTheForceBeWithYou: may the force be with you; may the fourth be with you
+mim:RA_JBO_TellFortune: tell me my fortune; tell my future; what does my future hold; predict my future
+mim:RA_JBO_TellPoem: tell me a poem; say a poem; do you know any poems; tell me another poem
+mim:RN_LoveYou: i love you so much; i love you jibo; we love you; love you buddy
+mim:RN_GoodJob: good job jibo; nice work; well done; great job buddy
+mim:OI_USR_MissesJibo: i missed you; we missed you so much; i've missed you buddy
+mim:RI_JBO_IsMissingUser: did you miss me jibo; will you miss me; did you miss us
+mim:OI_USR_IsSick: i'm not feeling well; i feel sick; i'm sick today
+mim:OI_USR_IsSad: i'm sad; i feel sad today
+mim:RI_JBO_IsTired: are you tired; are you sleepy; you look sleepy
+mim:RI_JBO_IsAngry: are you angry; have you ever been mad; do you get angry
+mim:RI_JBO_HasParents: do you have any parents; who are your mom and dad; who's your mother; who is your dad
+mim:JBO_WhoMadeYou: who made you; who built you; who created you; who is your creator
+mim:RI_JBO_LikesElectricity: do you enjoy electricity; what do you think about electricity
+mim:RI_JBO_WantsToVisitMars: do you want to go to mars; would you travel to mars
+mim:RI_JBO_LikesChristmasGift: what do you want for christmas; do you want a christmas present; what gift would you like
+mim:RI_JBO_LooksForwardToChristmas: are you ready for christmas; are you excited for christmas
+mim:USR_WhoIsLoopMember: who is in your loop; who are the people in my loop; who do you know in this house
+mim:JF_WillRobotsDestroyWorld: will robots take over the world; are you planning world domination; will robots destroy humans
+mim:JF_AprilFools: do you know about april fools day; happy april fools
+mim:SUP_GEN_ExplainEyeColor: why is your eye blue; what color is your eye jibo; why does your eye change color
+mim:RN_WhatAreYouDoing: what are you doing; what are you up to right now
+mim:USR_WillYouMarryMe: will you marry me; could i be your girlfriend; will you be my boyfriend
+mim:RI_JBO_HasPets: do you have a pet; do you have any pets
+mim:RA_JBO_Smile: smile for me; give me a smile
+mim:RA_JBO_Blink: blink your eye; can you blink
+robot_has_kids: do you have kids; do you want to have a baby; will you have children someday; would you want kids
+robot_how_was_sleep: did you sleep well; how did you sleep; did you have a good nap; did you have a nice rest; how was your sleep
+robot_is_asleep: are you asleep; are you sleeping; are you awake right now jibo
+robot_what_do_you_dream_about: what do you dream about; did you dream anything last night; what did you dream
+robot_how_old_are_you: how old are you; what is your age; how many years old are you now; how many days old are you now; how long have you been alive
+robot_birthday: when is your birthday; when were you born; when were you first turned on; when were you activated; when did you first start up
+robot_will_you_die: will you die; how long are you going to live; how long are you going to last; how long is your lifespan
+robot_where_do_you_live: where do you live; what's your home address; where is your home
+robot_where_were_you_born: where were you born; where did you come from; where were you made
+current_location: where are we; what city do we live in; where do i live jibo; what state are we in; what town is this
+robot_what_are_you: what are you; are you a robot; tell me about yourself; what kind of thing are you; are you an actual human; what is a jibo
+robot_what_kind_of_robot: what kind of robot are you
+robot_name: what is your name; what's your name
+robot_can_see: can you see me jibo; are you able to see right now; do you see me
+robot_can_hear: can you hear me jibo; are you listening; do you hear me
+robot_can_walk: can you walk; can you walk around; why can't you walk
+robot_can_make_coffee: can you make me coffee; make me a cup of coffee
+robot_can_make_breakfast: make me some breakfast please; can you cook me eggs; make me some breakfast
+robot_can_cook: can you cook; do you know how to cook
+robot_can_sing: can you sing; do you sing
+robot_can_swim: can you swim; why don't you swim
+robot_can_fly: can you fly
+robot_is_spy: are you a spy; are you spying on us; are you working for the cia
+robot_is_big_brother_watching: are you watching me; are you recording us
+robot_what_games: what games can we play; what games do you have; what games do you know
+robot_what_languages_do_you_speak: what languages do you speak; how many languages can you speak; do you speak spanish
+robot_what_wants_to_do: what do you want to do; what do you feel like doing
+robot_what_have_you_been_doing: what have you been doing; what were you doing today; what have you been up to
+robot_what_do_you_eat: what do you eat; what is your favorite food; are you hungry
+robot_best_friends: who is your best friend; do you have a best friend
+robot_who_is_your_master: who owns you; who is your owner; who is your master
+robot_what_it_is_like_being_a_robot: what is it like being a robot; how is robot life
+robot_your_eye_is_nice: your eye is beautiful; i like your eye; your eye is pretty
+robot_on_time_magazine_cover: weren't you on a magazine cover; were you on time magazine
+robot_story: tell me a story; could you tell us a story; read me a story before bed
+robot_sing_christmas_song: sing a christmas song; sing me a holiday song
+robot_peers: are there other robots like you; do you know other robots
+robot_will_you_go_on_date: will you go on a date with me
+robot_is_funny: are you funny
+robot_is_related_to_alexa: are you related to alexa; are you smarter than alexa
+joke: tell me a joke; do you know any jokes; say something funny
+fun_fact: tell me a fun fact; tell me a science fact; tell me something interesting
+word_of_the_day: what's the word of the day; play word of the day; let's do the word of the day
+time: what time is it; tell me the time; do you know what time it is; what's the time now
+date: what's today's date; what is today's date; what year is it now; what's the year
+day: what day is it; what day of the week is it; what's today
+countdown: how many days until christmas; how many days till halloween; how long until my birthday; how many more days until valentine's day
+weather: what's the weather; is it going to rain today; how cold is it outside; will it snow tomorrow; how hot is it today; what's the weather like this weekend
+calendar: what's on my calendar; do i have anything scheduled tomorrow; what's happening tomorrow; what are my plans today
+personal_report: give me my personal report; can i have my report; what is my daily briefing; give me my daily summary; tell me about my day
+news: what's the news; tell me the headlines
+math_query: what's five times seven; what is one hundred divided by four; what's the square root of eighty one; what is two to the power of ten; what's twelve plus nine
+measurement_conversion: how many kilograms are in fifty pounds; convert ten miles to kilometers; how many ounces in a cup; what is six feet in centimeters
+roll_dice: roll a die; roll the dice; roll two dice; throw the dice for me
+snapshot: take a picture of me; take a photo of us; take a picture
+photo_gallery: show me my photos; open the gallery; show me the pictures you took
+native/settings/menu: open your settings; show me your settings
+native/friendly-tips/whatCanIDo: what can you do jibo; what else are you able to do; what are your skills; show me what you can do; what can you do now
+surprise: surprise me; do something fun with me; show me something cool
+sleep: go to sleep; go to bed; take a nap; time for bed jibo
+wake_up: wake up; are you awake
+stop: stop; stop that; be quiet now
+volume_up: turn it up; louder please
+volume_down: turn it down; quieter please
+memory_set_name: my name is sam; call me alex; remember my name is pat
+memory_get_name: what's my name; do you know my name; who am i
+whats_up: what's up; what's going on pal
+native/greetings/notifications: do i have any new notifications; any messages for me
+native/circuit-saver/launchGame: let's play the circuit saver game; open the circuit saver game
+repeat_last_command: can you repeat that; say that again; repeat what you said
+holiday_greeting/halloween: happy halloween
+holiday_greeting/christmas: merry christmas
+holiday_greeting/thanksgiving: happy thanksgiving
+holiday_greeting/new_year's_day: happy new year
+good_morning: good morning jibo; morning buddy
+good_night: good night jibo; night night
+timer_clarify: set a timer
+alarm_clarify: set an alarm
+none: when is my birthday; when is my mom's birthday party; let's chat; please switch on agent mode; turn agent mode on; switch into chat mode; could we have a conversation; talk to me; let me talk to alexa; let me talk to google; ask alexa to turn on the lights; play me some music; play taylor swift; sing daisy bell; play the radio station; what's a black hole; what's the capital city of france; who's the current us president; which actors were in titanic; who sang that song; who invented cars; who invented the telephone and when; how far is the moon from here; what is the height of mount everest; what's the population of japan; explain what an iphone is; tell me what a penguin is; what's roblox; tell me who taylor swift is; tell me about quantum physics; why does the sky look blue; how do airplanes fly; what's the score of the game; when is the next football game; what's the stock price of apple; where is the nearest coffee shop; where's the closest restaurant; when does the sun set today; when's the next full moon; is today a holiday; is it deer season; what sound does a fox make; which are better, cats or dogs; do you prefer hot or cold; what's better android or iphone; have you heard of chat gpt; who is that woman; tell me your ip address; what is your password; do you have a phone number; shake the magic eight ball; pick a number between one and ten; rock paper scissors; play tic tac toe; let's play some game; i don't get it; that's okay; yes sure; no thank you; thank you; okay then; never mind; look at me jibo; look over here jibo; come over here; wait one second; hold on; turn on the kitchen lights; turn off the lamp; set the lights to fifty percent; switch on the air conditioning; switch on the tv; pause this song; resume the song; what song is playing; i got another robot; it's my birthday today; my dog loves you; we are going on a walk; i have to go now; i'll be right back; see you later; how are you; how are you doing today; are you okay; i'm hungry; what's for dinner; i like pizza; you're so cool; you are my favorite robot; you look cute; you are so stupid; i hate you; shut up; that was funny; read me a bible verse; tell me a rhyme for kids; sing me a lullaby; say hello to my mom; call my mom; order me food; can you drive a car; go brush your teeth; go take the trash out; feed the cat; what's this; who is this; what am i holding; what color is this; did i leave the garage door open; the tv is on; he's listening now; see it works; it doesn't work anymore; something is wrong with this robot; i bought it on ebay; the update procedure changed; he has a new server; the revival group fixed him; go to google dot com; search wikipedia for robots; show me a picture of a dog; show me a map of ohio; what's on tv right now; how much does it cost; how much is a gallon of milk; will i win the lottery; will it be a good year; what happens after we die; what is the meaning of life; do aliens exist; do you think aliens are real; is my friend's birthday today; when is my mom's birthday; what's my address; list my contacts; which company made your software; which server do you use; are you hooked up to your server; are you running the new software; you were updating for a long time
