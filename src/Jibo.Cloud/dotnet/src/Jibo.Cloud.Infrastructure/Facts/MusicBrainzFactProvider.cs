@@ -14,7 +14,7 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
     : IMusicBrainzFactProvider
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan PlayTimeout = TimeSpan.FromSeconds(6); // up to four requests, a second apart
+    private static readonly TimeSpan PlayTimeout = TimeSpan.FromSeconds(8); // up to four requests, a second apart; MusicBrainz sometimes takes 3 s for one
 
     // MusicBrainz allows one request a second per client, across every robot this server talks for.
     // Under a rush, waiting in that line costs the robot its reply, so a request whose slot is more than
