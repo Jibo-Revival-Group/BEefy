@@ -105,12 +105,19 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
         }
     }
 
-    public async Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, CancellationToken cancellationToken = default)
+    public async Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, string? album = null, CancellationToken cancellationToken = default)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(PlayTimeout);
         try
         {
+            // "from <album>": the song as it is on that release (several releases can carry the same title).
+            if (album is { Length: > 0 })
+            {
+                var onAlbum = BestRecording(await GetAsync("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=100&query=" +
+                    Uri.EscapeDataString($"+recording:{Titles(name)} artist:\"{Plain(artist)}\" release:\"{Plain(album)}\""), cts.Token), name, artist, album);
+                if (onAlbum.ValueKind != JsonValueKind.Undefined) return new(onAlbum.GetProperty("title").GetString()!, Credit(onAlbum)!, []);
+            }
             // The title must match; the spoken artist only ranks, so a misheard one ("alyssa" for alyzea) still finds it.
             var search = await GetAsync("https://musicbrainz.org/ws/2/release/?fmt=json&limit=100&query=" +
                 Uri.EscapeDataString($"+release:{Titles(name)} artist:\"{Plain(artist)}\" +status:official"), cts.Token);
@@ -166,10 +173,17 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
     }
 
     // The closest title (sounds-alike or part of it allowed, the artist anchors it) by a fitting artist; plain versions first.
-    private static JsonElement BestRecording(JsonElement search, string name, string artist) =>
+    // With an album, only recordings on a release whose title fits it loosely.
+    private static JsonElement BestRecording(JsonElement search, string name, string artist, string? album = null) =>
         search.GetProperty("recordings").EnumerateArray()
-            .Select(r => (Recording: r, Fit: Fit(artist, Credit(r), sounds: true) is var by and > 0 ? Title(name, r.GetProperty("title").GetString(), anchored: true) * by : 0))
+            .Select(r => (Recording: r, Fit: Fit(artist, Credit(r), sounds: true) is var by and > 0
+                ? Title(name, r.GetProperty("title").GetString(), anchored: true) * by * (album is null ? 1 : OnRelease(r, album)) : 0))
             .Where(r => r.Fit > 0).OrderByDescending(r => r.Fit).FirstOrDefault().Recording;
+
+    private static double OnRelease(JsonElement recording, string album) =>
+        recording.TryGetProperty("releases", out var releases)
+            ? releases.EnumerateArray().Select(r => Fit(album, r.TryGetProperty("title", out var t) ? t.GetString() : null)).DefaultIfEmpty(0).Max()
+            : 0;
 
     private static string Words(string s) => Regex.Replace(s, @"[^\p{L}\p{N}]+", " ").Trim();
     private static string Fuzzy(string s) => string.Join(" ", Words(s).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w + "~"));

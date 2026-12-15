@@ -39,6 +39,11 @@ public sealed class MusicInteractionServiceTests
     [InlineData("play nighttime on the island from tomadachi life", "nighttime on the island", "", "tomadachi life")]
     [InlineData("play island in the sun by weezer", "island in the sun", "weezer", null)]
     [InlineData("play country roads by john denver", "country roads", "john denver", null)]
+    // A genre word as the title is still a song once an artist or album is named.
+    [InlineData("play country by luke combs", "country", "luke combs", null)]
+    [InlineData("play reggae by bob marley", "reggae", "bob marley", null)]
+    [InlineData("play pop by nsync", "pop", "nsync", null)]
+    [InlineData("play jazz from la la land", "jazz", "", "la la land")]
     public async Task NamedSong_WithRadioWords_GoesToTheMusicPlayer(string text, string title, string artist, string? album)
     {
         var turn = Turn(text);
@@ -59,6 +64,10 @@ public sealed class MusicInteractionServiceTests
     [InlineData("play reggae")]
     [InlineData("play country music")]
     [InlineData("play country from the nineties")]
+    [InlineData("play some jazz")]
+    [InlineData("play country radio")]
+    [InlineData("play country radio by iheart")]
+    [InlineData("play jazz on the radio")]
     [InlineData("play the radio station from boston")]
     public async Task RadioRequests_StillGoToTheRadio(string text)
     {
@@ -203,13 +212,29 @@ public sealed class MusicInteractionServiceTests
         Assert.Equal(release == "3.2.1", brainz.Asked);
     }
 
+    // A MusicBrainz rename still sends the words as said (the robot's Plex search tries them first) and the album.
+    [Fact]
+    public async Task MusicBrainz_KeepsTheHeardWordsAndPassesTheAlbum()
+    {
+        var brainz = new StubMusicBrainz("song");
+        var turn = Turn("play catamari by fentanyl from some ep", "3.2.1");
+        var plan = await new DemoConversationBroker(Service(brainz)).HandleTurnAsync(turn);
+        var entities = ResponsePlanToSocketMessagesMapper.Map(plan, turn, new CloudSession(), false)
+            .Select(message => JsonDocument.Parse(message.Text).RootElement.Clone())
+            .Single(message => message.GetProperty("type").GetString() == "LISTEN").GetProperty("data").GetProperty("nlu").GetProperty("entities");
+        Assert.Equal(("KATAMARI", "femtanyl"), (entities.GetProperty("query").GetString(), entities.GetProperty("artist").GetString()));
+        Assert.Equal(("catamari", "fentanyl"), (entities.GetProperty("heardQuery").GetString(), entities.GetProperty("heardArtist").GetString()));
+        Assert.Equal("some ep", brainz.Album);
+    }
+
     private sealed class StubMusicBrainz(string found) : IMusicBrainzFactProvider
     {
         public bool Asked { get; private set; }
+        public string? Album { get; private set; }
         public Task<string?> AnswerAsync(string question, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
-        public Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, CancellationToken cancellationToken = default)
+        public Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, string? album = null, CancellationToken cancellationToken = default)
         {
-            Asked = true;
+            Asked = true; Album = album;
             return Task.FromResult(found switch
             {
                 "release" => new MusicBrainzPlayable("REACTOR", "femtanyl", [("IT’S TIME", "femtanyl"), ("WEIGHTLESS!", "femtanyl"), ("M3 N MIN3", "femtanyl")]),

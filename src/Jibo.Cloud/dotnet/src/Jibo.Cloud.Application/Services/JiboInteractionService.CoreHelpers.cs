@@ -5,14 +5,13 @@ namespace Jibo.Cloud.Application.Services;
 
 public sealed partial class JiboInteractionService
 {
-    // Radio words or a bare genre ("country", "classic rock music").
-    private static bool IsRadioTitle(string title)
-    {
-        var t = Regex.Replace(title.ToLowerInvariant(), @"^(?:(?:the|some|a)\s+)+", "").Trim();
-        if (Regex.IsMatch(t, @"\b(?:radio|station|iheart(?:radio)?|i heart(?: radio)?|fm)\b")) return true;
-        var genre = Regex.Replace(t, @"\s+(?:music|songs)$", "");
-        return RadioGenreAliases.Any(alias => alias.Phrase == t || alias.Phrase == genre);
-    }
+    // Radio words ("country radio", "the jazz station"). A bare genre title with a named artist or album is a song ("country by X").
+    private static bool IsRadioTitle(string title) =>
+        Regex.IsMatch(title.ToLowerInvariant(), @"\b(?:radio|station|iheart(?:radio)?|i heart(?: radio)?|fm)\b");
+
+    // "from the nineties" is an era, not an album.
+    private static bool IsDecade(string from) =>
+        Regex.IsMatch(from.ToLowerInvariant(), @"^(?:the\s+)?(?:(?:19|20)?\d0'?s|(?:fifties|sixties|seventies|eighties|nineties|two thousands))$");
 
     private static JiboInteractionDecision BuildCloudVersionDecision()
     {
@@ -49,7 +48,7 @@ public sealed partial class JiboInteractionService
             var nativeActivity = NativeGrammar.Instance.Parse(loweredTranscript);
             // "play <title> by <artist>" / "from <album, game or show>" names a song: the stock radio grammar's wildcards
             // ("nighttime on the island from tomodachi life" -> reggae) only win when the title itself is radio-ish.
-            var namedSong = (music!.Artist is { Length: > 0 } || music.Album is { Length: > 0 }) && !IsRadioTitle(music.Query);
+            var namedSong = (music!.Artist is { Length: > 0 } || music.Album is { Length: > 0 } && !IsDecade(music.Album)) && !IsRadioTitle(music.Query);
             var radio = !namedSong && (nativeActivity?.Skill == "@be/radio" || TryResolveRadioGenre(loweredTranscript) is not null);
             if (nativeActivity?.Skill is not ("@be/circuit-saver" or "@be/exercise" or "@be/jibotube" or "@be/jukebox" or "@be/bad-apple") &&
                 !radio &&

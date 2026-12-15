@@ -131,6 +131,36 @@ public sealed class MusicBrainzFactProviderTests
         Assert.Null(await provider.FindPlayableAsync("busy", "femtanyl"));
     }
 
+    // "play hello by adele from live at the royal albert hall": the recording on that release; an album that doesn't fit
+    // is ignored (the usual lookup runs), and without one the plain studio version wins.
+    [Fact]
+    public async Task FindPlayableAsync_FromAlbum_PrefersTheSongOnThatRelease_IgnoresAnAlbumThatDoesNotFit()
+    {
+        var asked = new List<string>();
+        var provider = Provider(uri =>
+        {
+            asked.Add(Uri.UnescapeDataString(uri));
+            if (uri.Contains("/release/?")) return """{"releases":[]}""";
+            return """
+                {"recordings":[
+                  {"title":"Hello","artist-credit":[{"name":"Adele"}],"releases":[{"title":"25"}]},
+                  {"title":"Hello (live)","artist-credit":[{"name":"Adele"}],"releases":[{"title":"Live at the Royal Albert Hall"}]},
+                  {"title":"Hello","artist-credit":[{"name":"Someone Else"}],"releases":[{"title":"Live at the Royal Albert Hall"}]}]}
+                """;
+        });
+
+        var live = await provider.FindPlayableAsync("hello", "adele", "live at the royal albert hall");
+        Assert.Equal(("Hello (live)", "Adele"), (live!.Title, live.Artist));
+        Assert.Contains(asked, uri => uri.Contains("release:\"live at the royal albert hall\""));
+        Assert.Single(asked);
+
+        asked.Clear();
+        var studio = await provider.FindPlayableAsync("hello", "adele", "zork");
+        Assert.Equal("Hello", studio!.Title);
+        Assert.True(asked.Count > 1, "An album that doesn't fit falls back to the usual lookup");
+        Assert.Equal("Hello", (await provider.FindPlayableAsync("hello", "adele"))!.Title);
+    }
+
     // Live shapes (Dec 2026) for "play reflections by alyzea": the single is spelled "r e f l e c t i o n s", another
     // artist has the same spaced title, and the robot's speech recognition rarely spells "alyzea" right.
     private const string ReflectionsRecordings = """

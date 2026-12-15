@@ -7,9 +7,10 @@ public interface IMusicBrainzFactProvider
 
     /// <summary>
     /// "play &lt;name&gt; by &lt;artist&gt;" as MusicBrainz knows it: an album or EP with its tracks in order, a song (no
-    /// tracks), or null when nothing by that artist has exactly that name.
+    /// tracks), or null when nothing by that artist has exactly that name. A loosely fitting <paramref name="album"/>
+    /// ("from &lt;album&gt;") prefers the song on that release; one that doesn't fit is ignored.
     /// </summary>
-    Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, CancellationToken cancellationToken = default) =>
+    Task<MusicBrainzPlayable?> FindPlayableAsync(string name, string artist, string? album = null, CancellationToken cancellationToken = default) =>
         Task.FromResult<MusicBrainzPlayable?>(null);
 }
 

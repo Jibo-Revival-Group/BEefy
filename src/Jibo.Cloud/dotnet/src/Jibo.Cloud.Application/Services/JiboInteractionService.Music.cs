@@ -14,8 +14,11 @@ public sealed partial class JiboInteractionService
         // MusicBrainz names the song or release; YouTube only fetches the audio. Only newer BEam plays a "tracks" queue,
         // so robots on the released BEam keep the plain YouTube search.
         if (request.Artist is { Length: > 0 } artist && musicBrainzFactProvider is not null && BetaFeatures.IsEnabled(turn) &&
-            await musicBrainzFactProvider.FindPlayableAsync(request.Query, artist, cancellationToken) is { } found)
+            await musicBrainzFactProvider.FindPlayableAsync(request.Query, artist, request.Album, cancellationToken) is { } found)
         {
+            // The robot searches a linked Plex with the words as said first (a Plex-only song has no MusicBrainz name).
+            entities["heardQuery"] = request.Query;
+            entities["heardArtist"] = artist;
             entities["query"] = found.Title;
             entities["artist"] = found.Artist;
             if (found.Tracks.Count > 0)
