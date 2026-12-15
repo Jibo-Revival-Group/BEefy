@@ -1,9 +1,19 @@
+using System.Text.RegularExpressions;
 using Jibo.Runtime.Abstractions;
 
 namespace Jibo.Cloud.Application.Services;
 
 public sealed partial class JiboInteractionService
 {
+    // Radio words or a bare genre ("country", "classic rock music").
+    private static bool IsRadioTitle(string title)
+    {
+        var t = Regex.Replace(title.ToLowerInvariant(), @"^(?:(?:the|some|a)\s+)+", "").Trim();
+        if (Regex.IsMatch(t, @"\b(?:radio|station|iheart(?:radio)?|i heart(?: radio)?|fm)\b")) return true;
+        var genre = Regex.Replace(t, @"\s+(?:music|songs)$", "");
+        return RadioGenreAliases.Any(alias => alias.Phrase == t || alias.Phrase == genre);
+    }
+
     private static JiboInteractionDecision BuildCloudVersionDecision()
     {
         return new JiboInteractionDecision("cloud_version", OpenJiboCloudBuildInfo.SpokenVersion,
@@ -34,11 +44,15 @@ public sealed partial class JiboInteractionService
         // A song title can contain greeting or personality keywords. Recognize
         // the explicit play request before broad conversational phrase matching.
         if (!isSkillOwnedListen && !isYesNoTurn && !isTimerValueTurn && !isAlarmValueTurn &&
-            MusicCommandParser.TryParse(loweredTranscript, out _))
+            MusicCommandParser.TryParse(loweredTranscript, out var music))
         {
             var nativeActivity = NativeGrammar.Instance.Parse(loweredTranscript);
-            if (nativeActivity?.Skill is not ("@be/circuit-saver" or "@be/exercise" or "@be/radio" or "@be/jibotube" or "@be/jukebox" or "@be/bad-apple") &&
-                TryResolveRadioGenre(loweredTranscript) is null &&
+            // "play <title> by <artist>" / "from <album, game or show>" names a song: the stock radio grammar's wildcards
+            // ("nighttime on the island from tomodachi life" -> reggae) only win when the title itself is radio-ish.
+            var namedSong = (music!.Artist is { Length: > 0 } || music.Album is { Length: > 0 }) && !IsRadioTitle(music.Query);
+            var radio = !namedSong && (nativeActivity?.Skill == "@be/radio" || TryResolveRadioGenre(loweredTranscript) is not null);
+            if (nativeActivity?.Skill is not ("@be/circuit-saver" or "@be/exercise" or "@be/jibotube" or "@be/jukebox" or "@be/bad-apple") &&
+                !radio &&
                 UtteranceFrameParser.TryParseWordOfTheDay(loweredTranscript) is null) // "play ward of the day"
                 return "music_play";
         }

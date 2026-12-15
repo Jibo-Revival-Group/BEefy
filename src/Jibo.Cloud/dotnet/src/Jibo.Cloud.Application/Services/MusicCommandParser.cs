@@ -4,7 +4,8 @@ namespace Jibo.Cloud.Application.Services;
 
 public static class MusicCommandParser
 {
-    public sealed record Request(string Query, string? Artist);
+    // Album: "play <title> from <album, game or show>" (search context only).
+    public sealed record Request(string Query, string? Artist, string? Album = null);
 
     public static bool TryParse(string? transcript, out Request? request)
     {
@@ -26,7 +27,20 @@ public static class MusicCommandParser
             artist = query[(artistAt + 4)..].Trim().Trim('"', '“', '”');
             query = query[..artistAt].Trim().Trim('"', '“', '”');
         }
-        request = new(query, artist);
+        // "from Plex" is the robot's own source cue, so it stays in the title.
+        string? album = null;
+        if (artist is not null) (artist, album) = SplitFrom(artist);
+        if (album is null) (query, album) = SplitFrom(query);
+        request = new(query, artist, album);
         return true;
+    }
+
+    private static (string Name, string? From) SplitFrom(string text)
+    {
+        var at = text.LastIndexOf(" from ", StringComparison.OrdinalIgnoreCase);
+        if (at <= 0 || at + 6 >= text.Length) return (text, null);
+        var from = text[(at + 6)..].Trim().Trim('"', '“', '”');
+        if (Regex.IsMatch(from, @"^(?:my\s+)?[pf]lex(?:\s+(?:library|server))?$", RegexOptions.IgnoreCase)) return (text, null);
+        return (text[..at].Trim().Trim('"', '“', '”'), from);
     }
 }

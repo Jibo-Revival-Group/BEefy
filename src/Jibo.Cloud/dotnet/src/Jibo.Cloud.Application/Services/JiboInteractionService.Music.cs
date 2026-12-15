@@ -10,6 +10,7 @@ public sealed partial class JiboInteractionService
         if (!MusicCommandParser.TryParse(transcript, out var request) || request is null)
             return new("music_play", "Ask me to play a song by name.");
         var entities = new Dictionary<string, object?> { ["query"] = request.Query, ["artist"] = request.Artist ?? string.Empty };
+        if (request.Album is { Length: > 0 }) entities["album"] = request.Album;
         // MusicBrainz names the song or release; YouTube only fetches the audio. Only newer BEam plays a "tracks" queue,
         // so robots on the released BEam keep the plain YouTube search.
         if (request.Artist is { Length: > 0 } artist && musicBrainzFactProvider is not null && BetaFeatures.IsEnabled(turn) &&

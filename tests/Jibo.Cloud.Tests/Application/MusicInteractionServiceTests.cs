@@ -23,6 +23,53 @@ public sealed class MusicInteractionServiceTests
         Assert.Equal(artist, request.Artist);
     }
 
+    // "from <album, game or show>" is search context; "from Plex" stays for the robot.
+    [Theory]
+    [InlineData("play nighttime on the island from tomadachi life", "nighttime on the island", null, "tomadachi life")]
+    [InlineData("play bad apple by alstroemeria records from touhou", "bad apple", "alstroemeria records", "touhou")]
+    [InlineData("play hello from my plex", "hello from my plex", null, null)]
+    public void Parser_KeepsTheSource(string text, string title, string? artist, string? album)
+    {
+        Assert.True(MusicCommandParser.TryParse(text, out var request));
+        Assert.Equal((title, artist, album), (request!.Query, request.Artist, request.Album));
+    }
+
+    // The stock radio grammar's wildcards took these for radio genres; a named song goes to the music player.
+    [Theory]
+    [InlineData("play nighttime on the island from tomadachi life", "nighttime on the island", "", "tomadachi life")]
+    [InlineData("play island in the sun by weezer", "island in the sun", "weezer", null)]
+    [InlineData("play country roads by john denver", "country roads", "john denver", null)]
+    public async Task NamedSong_WithRadioWords_GoesToTheMusicPlayer(string text, string title, string artist, string? album)
+    {
+        var turn = Turn(text);
+        var plan = await new DemoConversationBroker(Service()).HandleTurnAsync(turn);
+        Assert.Equal("music_play", plan.IntentName);
+        var entities = ResponsePlanToSocketMessagesMapper.Map(plan, turn, new CloudSession(), false)
+            .Select(message => JsonDocument.Parse(message.Text).RootElement.Clone())
+            .Single(message => message.GetProperty("type").GetString() == "LISTEN").GetProperty("data").GetProperty("nlu").GetProperty("entities");
+        Assert.Equal(title, entities.GetProperty("query").GetString());
+        Assert.Equal(artist, entities.GetProperty("artist").GetString());
+        Assert.Equal(album, entities.TryGetProperty("album", out var sent) ? sent.GetString() : null);
+    }
+
+    // Radio requests still reach iHeart, with or without "by"/"from".
+    [Theory]
+    [InlineData("play the radio")]
+    [InlineData("play npr")]
+    [InlineData("play reggae")]
+    [InlineData("play country music")]
+    [InlineData("play country from the nineties")]
+    [InlineData("play the radio station from boston")]
+    public async Task RadioRequests_StillGoToTheRadio(string text)
+    {
+        var turn = Turn(text);
+        var plan = await new DemoConversationBroker(Service()).HandleTurnAsync(turn);
+        var listen = ResponsePlanToSocketMessagesMapper.Map(plan, turn, new CloudSession(), false)
+            .Select(message => JsonDocument.Parse(message.Text).RootElement.Clone())
+            .Single(message => message.GetProperty("type").GetString() == "LISTEN").GetProperty("data");
+        Assert.True(listen.GetProperty("match").GetProperty("skillID").GetString() == "@be/radio", plan.IntentName);
+    }
+
     [Theory]
     [InlineData("play the radio")]
     [InlineData("play circuit saver")]
