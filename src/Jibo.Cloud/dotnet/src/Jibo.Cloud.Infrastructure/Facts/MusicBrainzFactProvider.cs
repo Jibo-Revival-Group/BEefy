@@ -14,7 +14,7 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
     : IMusicBrainzFactProvider
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan PlayTimeout = TimeSpan.FromSeconds(4); // up to two requests, a second apart
+    private static readonly TimeSpan PlayTimeout = TimeSpan.FromSeconds(6); // up to four requests, a second apart
 
     // MusicBrainz allows one request a second per client, across every robot this server talks for.
     // Under a rush, waiting in that line costs the robot its reply, so a request whose slot is more than
@@ -140,9 +140,22 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
             if (releases.Count > 0) return new(releases[0].GetProperty("title").GetString()!, Credit(releases[0])!, []);
             var songs = await GetAsync("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=100&query=" +
                 Uri.EscapeDataString($"+recording:{Titles(name)} artist:\"{Plain(artist)}\""), cts.Token);
-            var song = songs.GetProperty("recordings").EnumerateArray()
-                .Select(r => (Recording: r, Fit: Fit(name, r.GetProperty("title").GetString()) * Fit(artist, Credit(r), sounds: true)))
-                .Where(r => r.Fit > 0).OrderByDescending(r => r.Fit).FirstOrDefault().Recording;
+            var song = BestRecording(songs, name, artist);
+            if (song.ValueKind == JsonValueKind.Undefined)
+            {
+                // Nothing under that title: it may be misheard or stylised ("poodoo papa" for "Foux du Fafa", "push your temper"
+                // for "PUSH UR T3MPRR"), so pick the closest title among the recordings of the artists the spoken name fits.
+                var artists = await GetAsync("https://musicbrainz.org/ws/2/artist/?fmt=json&limit=25&query=" +
+                    Uri.EscapeDataString($"artist:({Words(artist)}) OR artist:({Fuzzy(artist)})"), cts.Token);
+                var ids = artists.GetProperty("artists").EnumerateArray()
+                    .Select(a => (Id: a.GetProperty("id").GetString()!, Fit: Fit(artist, a.GetProperty("name").GetString(), sounds: true)))
+                    .Where(a => a.Fit > 0).OrderByDescending(a => a.Fit).Take(3).Select(a => a.Id).ToList();
+                if (ids.Count == 0) return null;
+                // shortcut: one page of 100, ranked by the fuzzy title words; a big catalog can hide the song past it.
+                var catalog = await GetAsync("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=100&query=" +
+                    Uri.EscapeDataString($"+arid:({string.Join(" OR ", ids)}) recording:({Fuzzy(name)})"), cts.Token);
+                song = BestRecording(catalog, name, artist);
+            }
             return song.ValueKind == JsonValueKind.Undefined ? null : new(song.GetProperty("title").GetString()!, Credit(song)!, []);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
@@ -151,6 +164,15 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
             return null;
         }
     }
+
+    // The closest title (sounds-alike or part of it allowed, the artist anchors it) by a fitting artist; plain versions first.
+    private static JsonElement BestRecording(JsonElement search, string name, string artist) =>
+        search.GetProperty("recordings").EnumerateArray()
+            .Select(r => (Recording: r, Fit: Fit(artist, Credit(r), sounds: true) is var by and > 0 ? Title(name, r.GetProperty("title").GetString(), anchored: true) * by : 0))
+            .Where(r => r.Fit > 0).OrderByDescending(r => r.Fit).FirstOrDefault().Recording;
+
+    private static string Words(string s) => Regex.Replace(s, @"[^\p{L}\p{N}]+", " ").Trim();
+    private static string Fuzzy(string s) => string.Join(" ", Words(s).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w + "~"));
 
     // The first credited artist ("femtanyl" for "femtanyl & Danny Brown"), which is what a YouTube channel is named for.
     private static string? Credit(JsonElement item) =>
@@ -169,12 +191,28 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
 
     private static string Plain(string s) => s.Replace("\\", "").Replace("\"", "").Trim();
 
-    // How well a spoken name fits a MusicBrainz name, the same rules as BEam's skills/music/helper/lib/loose.js:
+    // How well a spoken name fits a MusicBrainz name, the same rules as BEam's skills/music/helper/lib/loose.js (keep in step):
     // 1 the same, 0.9 the same without spaces/punctuation/accents ("reflections" = "r e f l e c t i o n s", "&" = "and",
-    // "5" = "five"), 0.7-0.75 one slip in five letters, 0.6 (artists only) sounds the same ("alyssa" = "alyzea"), 0 different.
+    // "5" = "five"), 0.7-0.75 one slip in five letters, 0.6 (artists only) sounds the same ("alyssa" = "alyzea") or word by
+    // word ("flight of the conquerors"), 0 different. Also read without track code/version (x0.98) and stylised text decoded.
     internal static double Fit(string? spoken, string? actual, bool sounds = false)
     {
-        if (spoken is null || actual is null) return 0;
+        if (spoken is null || actual is null || Squash(spoken).Length == 0 || Squash(actual).Length == 0) return 0;
+        var best = Readings(actual).Max(r => Near(r.Decoded ? Decode(spoken) : spoken, r.Text, sounds) * r.Weight);
+        return best > 0 ? best : sounds ? ByWord(spoken, actual) : 0;
+    }
+
+    // A title's fit; `anchored` (the spoken artist already fits) also allows titles that only sound alike (0.46-0.55,
+    // "poodoo papa" = "Foux du Fafa") or are part of the real one (0.37-0.44, "burning memory"), below any whole-title fit.
+    internal static double Title(string spoken, string? actual, bool anchored)
+    {
+        var whole = Fit(spoken, actual);
+        if (whole > 0 || !anchored || actual is null) return whole;
+        return Readings(actual).Max(r => Math.Max(Heard(spoken, r.Text), Within(spoken, r.Text)) * r.Weight);
+    }
+
+    private static double Near(string spoken, string actual, bool sounds)
+    {
         string a = Squash(spoken), b = Squash(actual);
         if (a.Length == 0 || b.Length == 0) return 0;
         if (string.Equals(spoken.Trim(), actual.Trim(), StringComparison.OrdinalIgnoreCase)) return 1;
@@ -184,6 +222,87 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
         if (near >= 0.8) return 0.5 + near / 4;
         var sound = Sound(a);
         return sounds && sound.Length >= 5 && sound == Sound(b) ? 0.6 : 0;
+    }
+
+    // Stylised spellings read as words: "PUSH UR T3MPRR" -> "push your tempr", "welcome 2 my page" -> "welcome to my page".
+    private static readonly Dictionary<char, char> Leet = new() { ['3'] = 'e', ['4'] = 'a', ['1'] = 'i', ['0'] = 'o', ['5'] = 's', ['7'] = 't', ['@'] = 'a', ['$'] = 's' };
+    private static readonly Dictionary<string, string> Speak = new()
+    {
+        ["ur"] = "your", ["u"] = "you", ["r"] = "are", ["2"] = "to", ["4"] = "for", ["b"] = "be", ["n"] = "and", ["luv"] = "love",
+        ["thru"] = "through", ["tho"] = "though", ["ya"] = "you", ["da"] = "the", ["cuz"] = "because"
+    };
+    internal static string Decode(string s) => Regex.Replace(string.Join(" ", s.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(word =>
+    {
+        if (Regex.IsMatch(word, "[a-z]") && Regex.IsMatch(word, "[0-9@$]")) word = Regex.Replace(word, "[0-9@$]", m => Leet.TryGetValue(m.Value[0], out var c) ? c.ToString() : m.Value);
+        return Speak.TryGetValue(Regex.Replace(word, "[^a-z0-9]", ""), out var spoken) ? spoken : word;
+    })), @"([a-z])\1+", "$1");
+
+    // The title without a track code in front ("A1 - ", "01 ", "1-03 ", "Side A: ") or a version after it ("(Live)",
+    // " - Remastered 2011", "[Radio Edit]", "(feat. X)").
+    private static readonly Regex Version = new(@"\b(?:remaster(?:ed)?|live|radio|edit|version|mono|stereo|feat|ft|featuring|demo|acoustic|extended|mix|remix|bonus|instrumental|deluxe|edition|explicit|clean|single|\d{4})\b", RegexOptions.IgnoreCase);
+    internal static string Bare(string title)
+    {
+        var s = Regex.Replace(title, @"^\s*(?:(?:track|side)\s*[a-z0-9]{1,3}\s*[-.:)]\s*|[a-d]?\d{1,2}\s*[-.:)]\s+|\d{1,2}-\d{1,2}\s+|0\d\s+)", "", RegexOptions.IgnoreCase);
+        string before;
+        do
+        {
+            before = s;
+            s = Regex.Replace(s, @"\s*[(\[]([^()\[\]]*)[)\]]\s*$", m => Version.IsMatch(m.Groups[1].Value) ? "" : m.Value);
+            s = Regex.Replace(s, @"\s+[-\u2013\u2014]\s+([^-\u2013\u2014]*)$", m => Version.IsMatch(m.Groups[1].Value) ? "" : m.Value);
+        } while (s != before);
+        return s.Trim() is { Length: > 0 } plain ? plain : title;
+    }
+
+    // A version fits a hair less, so "Hello" beats "Hello (Live)" unless "hello live" was asked for.
+    private static IEnumerable<(string Text, double Weight, bool Decoded)> Readings(string actual)
+    {
+        yield return (actual, 1, false);
+        yield return (Decode(actual), 1, true);
+        var bare = Bare(actual);
+        if (bare == actual) yield break;
+        yield return (bare, 0.98, false);
+        yield return (Decode(bare), 0.98, true);
+    }
+
+    private static string Looser(string key) =>
+        Regex.Replace(Regex.Replace(Regex.Replace(key, "[bfv]", "p").Replace('d', 't').Replace('g', 'k').Replace('m', 'n'), "([^aeiouy])h", "$1"), @"(.)\1+", "$1");
+    private static string[] WordsOf(string s) => Regex.Replace(s.ToLowerInvariant(), @"^\s*the\s+", "")
+        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Squash).Where(w => w.Length > 0).ToArray();
+
+    // Artists said word by word: most words exact, the rest sound alike ("flight of the conquerors" = Flight of the Conchords).
+    private static double ByWord(string spoken, string actual)
+    {
+        string[] a = WordsOf(spoken), b = WordsOf(actual);
+        if (a.Length != b.Length || a.Length < 3) return 0;
+        var odd = a.Zip(b).Where(p => p.First != p.Second).ToList();
+        return odd.Count > 0 && odd.Count <= a.Length / 3 && odd.All(p =>
+        {
+            string x = Looser(Sound(p.First)), y = Looser(Sound(p.Second));
+            return x[0] == y[0] && 1 - (double)Distance(x, y) / Math.Max(x.Length, y.Length) >= 0.6;
+        }) ? 0.6 : 0;
+    }
+
+    // How a title sounds with spaces gone and a French silent final x/s/t dropped ("foux du fafa" -> "fadafafa").
+    private static string HeardKey(string s) => Sound(Squash(Regex.Replace(s.ToLowerInvariant(), @"([aeiou])[xst]\b", "$1")));
+    private static double Heard(string spoken, string actual)
+    {
+        string a = HeardKey(spoken), b = HeardKey(actual);
+        if (a.Length < 5 || b.Length < 5) return 0;
+        if (a == b) return 0.55;
+        string x = Looser(a), y = Looser(b);
+        var close = 1 - (double)Distance(x, y) / Math.Max(x.Length, y.Length);
+        return x == y ? 0.5 : close >= 0.8 ? 0.3 + close / 5 : 0;
+    }
+
+    // Part of a title: every spoken word (or its sound) in order, covering at least half of it ("burning memory").
+    private static double Within(string spoken, string actual)
+    {
+        string[] a = WordsOf(spoken), b = WordsOf(actual);
+        int at = 0, covered = 0;
+        foreach (var word in b)
+            if (at < a.Length && (a[at] == word || (a[at].Length >= 3 && Looser(Sound(a[at])) == Looser(Sound(word))))) { at++; covered += word.Length; }
+        var cover = b.Length == 0 ? 0 : (double)covered / b.Sum(w => w.Length);
+        return a.Length >= 2 && at == a.Length && cover >= 0.5 ? 0.3 + cover / 7 : 0;
     }
 
     private static readonly string[] Ones = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".Split(' ');

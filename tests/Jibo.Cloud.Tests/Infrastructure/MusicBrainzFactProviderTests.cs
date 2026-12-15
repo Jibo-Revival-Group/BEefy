@@ -189,12 +189,120 @@ public sealed class MusicBrainzFactProviderTests
     [InlineData("maroon five", "Maroon 5", 0.9)]
     [InlineData("twenty one pilots", "21 Pilots", 0.9)]
     [InlineData("beatles", "The Beatles", 0.9)]
-    [InlineData("hello", "Hello (feat. Someone)", 0.9)]
+    [InlineData("hello", "Hello (feat. Someone)", 0.98)]
     [InlineData("alyssa", "alyzea", 0.6)]
     [InlineData("bang", "bing", 0.0)]
     [InlineData("alaska", "alyzea", 0.0)]
     public void Fit_ExactThenSquashedThenNearThenSoundAlike(string spoken, string actual, double fit) =>
         Assert.Equal(fit, MusicBrainzFactProvider.Fit(spoken, actual, sounds: true), 3);
+
+    [Theory]
+    [InlineData("flight of the conquerors", "Flight of the Conchords", 0.6)]
+    [InlineData("flight of the navigator", "Flight of the Conchords", 0.0)]
+    [InlineData("conquerors", "Flight of the Conchords", 0.0)]
+    [InlineData("fentanyl", "femtanyl", 0.719)]
+    public void Fit_ArtistsWordByWord(string spoken, string actual, double fit) =>
+        Assert.Equal(fit, MusicBrainzFactProvider.Fit(spoken, actual, sounds: true), 3);
+
+    // Real prod mishearings and stylised titles (BEam loose.js has the same fixtures): sounds-alike and partial titles
+    // only count when the artist anchors them, below any whole-title fit; decoded and versioned titles always count.
+    [Theory]
+    [InlineData("poodoo papa", "Foux du Fafa", 0.0, 0.5)]
+    [InlineData("foo do fafa", "Foux du Fafa", 0.0, 0.55)]
+    [InlineData("food a fafa", "Foux du Fafa", 0.0, 0.55)]
+    [InlineData("foodoo fafa", "Foux du Fafa", 0.0, 0.55)]
+    [InlineData("foo du far far", "Foux du Fafa", 0.0, 0.46)]
+    [InlineData("phoo do fa fa", "Foux du Fafa", 0.0, 0.55)]
+    [InlineData("fu du fa fa", "Foux du Fafa", 0.7, 0.7)]
+    [InlineData("push your temper", "PUSH UR T3MPRR", 0.732, 0.732)]
+    [InlineData("i might be sick", "I MIGHT B3 SICK", 1.0, 1.0)]
+    [InlineData("seek help", "S33K H3LP", 1.0, 1.0)]
+    [InlineData("welcome to my page", "welcome 2 my page", 1.0, 1.0)]
+    [InlineData("girl hell 1999", "GIRL HELL 1999", 1.0, 1.0)]
+    [InlineData("bohemian rhapsody", "Bohemian Rhapsody - Remastered 2011", 0.98, 0.98)]
+    [InlineData("song 2", "Song 2 - 2012 Remaster", 0.98, 0.98)]
+    [InlineData("hello", "Hello (Live)", 0.98, 0.98)]
+    [InlineData("hello", "Hello", 1.0, 1.0)]
+    [InlineData("hello live", "Hello (Live)", 0.9, 0.9)]
+    [InlineData("hello live", "Hello", 0.0, 0.0)]
+    [InlineData("burning memory", "A1 - It's just a burning memory", 0.0, 0.381)]
+    [InlineData("it's just a burning memory", "A1 - It's just a burning memory", 0.98, 0.98)]
+    [InlineData("memory", "A1 - It's just a burning memory", 0.0, 0.0)]
+    [InlineData("poodoo papa", "Business Time", 0.0, 0.0)]
+    [InlineData("blah blah", "Foux du Fafa", 0.0, 0.0)]
+    [InlineData("push your temper", "GIRL HELL 1999", 0.0, 0.0)]
+    public void Title_StrictAloneLooserWithTheArtist(string spoken, string actual, double alone, double anchored)
+    {
+        Assert.Equal(alone, MusicBrainzFactProvider.Title(spoken, actual, anchored: false), 3);
+        Assert.Equal(anchored, MusicBrainzFactProvider.Title(spoken, actual, anchored: true), 3);
+    }
+
+    [Theory]
+    [InlineData("A1 - x y")]
+    [InlineData("B2. x y")]
+    [InlineData("01 x y")]
+    [InlineData("1-03 x y")]
+    [InlineData("Track 4 - x y")]
+    [InlineData("Side A: x y")]
+    [InlineData("x y (Radio Edit)")]
+    [InlineData("x y [Single Version]")]
+    [InlineData("x y - Mono")]
+    [InlineData("x y (feat. Z)")]
+    [InlineData("x y - Demo")]
+    [InlineData("x y (Acoustic)")]
+    [InlineData("x y - Extended Mix")]
+    [InlineData("x y (Bonus Track)")]
+    [InlineData("x y - Live")]
+    public void Plain_DropsTrackCodesAndVersions(string title) => Assert.Equal("x y", MusicBrainzFactProvider.Bare(title));
+
+    [Theory]
+    [InlineData("7 Rings")]
+    [InlineData("22")]
+    [InlineData("1999")]
+    [InlineData("Song 2")]
+    [InlineData("(I Can't Get No) Satisfaction")]
+    public void Plain_KeepsNumbersAndLeadingBrackets(string title) => Assert.Equal(title, MusicBrainzFactProvider.Bare(title));
+
+    // Live shapes (Dec 2026): neither title search finds the misheard or stylised title, so the artist's recordings decide.
+    private const string ArtistSearch = """
+        {"artists":[{"id":"conquerors","name":"The Conquerors"},{"id":"fotc","name":"Flight of the Conchords"},
+          {"id":"fentanyl","name":"Fentanyl"},{"id":"femtanyl","name":"femtanyl"},{"id":"caretaker","name":"The Caretaker"}]}
+        """;
+    private const string Catalog = """
+        {"recordings":[
+          {"title":"Business Time","artist-credit":[{"name":"Flight of the Conchords"}]},
+          {"title":"Foux du Fafa (Father Funk remix)","artist-credit":[{"name":"Flight of the Conchords"}]},
+          {"title":"Foux du Fafa","artist-credit":[{"name":"Flight of the Conchords"}]},
+          {"title":"Papa Don't Preach","artist-credit":[{"name":"The Conquerors"}]},
+          {"title":"Silver Hour","artist-credit":[{"name":"Fentanyl"}]},
+          {"title":"GIRL HELL 1999","artist-credit":[{"name":"femtanyl"}]},
+          {"title":"PUSH UR T3MPRR","artist-credit":[{"name":"femtanyl"}]},
+          {"title":"Memory Eighty","artist-credit":[{"name":"The Caretaker"}]},
+          {"title":"A1 - It's just a burning memory","artist-credit":[{"name":"The Caretaker"}]}]}
+        """;
+
+    [Theory]
+    [InlineData("poodoo papa", "flight of the conquerors", "Foux du Fafa", "Flight of the Conchords")]
+    [InlineData("push your temper", "fentanyl", "PUSH UR T3MPRR", "femtanyl")]
+    [InlineData("burning memory", "caretaker", "A1 - It's just a burning memory", "The Caretaker")]
+    [InlineData("blah blah", "flight of the conquerors", null, null)]
+    [InlineData("poodoo papa", "zork", null, null)]
+    public async Task FindPlayableAsync_MisheardOrStylisedTitle_PicksFromTheArtistsRecordings(string name, string artist, string? title, string? credit)
+    {
+        var asked = new List<string>();
+        var provider = Provider(uri =>
+        {
+            asked.Add(uri);
+            return uri.Contains("/release/?") ? """{"releases":[]}""" : uri.Contains("/artist/?") ? ArtistSearch
+                : uri.Contains("+arid:") ? Catalog : """{"recordings":[]}""";
+        });
+
+        var song = await provider.FindPlayableAsync(name, artist);
+
+        Assert.Equal((title, credit), (song?.Title, song?.Artist));
+        if (artist == "zork") Assert.DoesNotContain(asked, uri => uri.Contains("+arid:")); // no fitting artist: no catalog lookup
+        else if (artist == "flight of the conquerors") Assert.Contains(asked, uri => uri.Contains("+arid:(fotc)")); // only artists that fit
+    }
 
     [Fact]
     public void Fit_SoundAlikesOnlyForArtists() => Assert.Equal(0, MusicBrainzFactProvider.Fit("alyssa", "alyzea"));
