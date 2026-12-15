@@ -131,6 +131,74 @@ public sealed class MusicBrainzFactProviderTests
         Assert.Null(await provider.FindPlayableAsync("busy", "femtanyl"));
     }
 
+    // Live shapes (Dec 2026) for "play reflections by alyzea": the single is spelled "r e f l e c t i o n s", another
+    // artist has the same spaced title, and the robot's speech recognition rarely spells "alyzea" right.
+    private const string ReflectionsRecordings = """
+        {"recordings":[
+          {"title":"R e f l e c t i o n s","artist-credit":[{"name":"P A T H S パス"}]},
+          {"title":"r e f l e c t i o n s","artist-credit":[{"name":"alyzea"}]},
+          {"title":"r e f l e c t i o n s 鏡","artist-credit":[{"name":"Atlas '81"}]},
+          {"title":"r e f l e c t i o n s (slowed)","artist-credit":[{"name":"alyzea"}]},
+          {"title":"Reflections","artist-credit":[{"name":"Incoming Cerebral Overdrive"}]}]}
+        """;
+
+    [Theory]
+    [InlineData("reflections", "alyzea")]
+    [InlineData("reflections", "alyssa")]
+    [InlineData("reflections", "a liza")]
+    [InlineData("Reflections", "Alicia")]
+    [InlineData("reflection", "elisia")]
+    public async Task FindPlayableAsync_SpacedTitleAndMisheardArtist_FindAlyzea(string name, string artist)
+    {
+        var asked = new List<string>();
+        var provider = Provider(uri =>
+        {
+            asked.Add(uri);
+            return uri.Contains("/release/?") ? """{"releases":[{"id":"x","title":"Reflections","artist-credit":[{"name":"Someone Else"}],"release-group":{"primary-type":"Album"}}]}"""
+                : ReflectionsRecordings;
+        });
+
+        var song = await provider.FindPlayableAsync(name, artist);
+
+        Assert.Equal(("r e f l e c t i o n s", "alyzea", 0), (song!.Title, song.Artist, song.Tracks.Count));
+        if (name == "reflections") Assert.Contains("+recording:(\"reflections\" or \"r e f l e c t i o n s\")", asked[1]);
+        Assert.DoesNotContain("+artist", asked[1]); // the artist only ranks
+    }
+
+    [Fact]
+    public async Task FindPlayableAsync_MisheardArtistFindsTheAlbum_ButNotAMadeUpOne()
+    {
+        var provider = Provider(uri => uri.Contains("/release/?") ? """
+            {"releases":[{"id":"os","title":"dream OS","date":"2025","artist-credit":[{"name":"alyzea"}],"release-group":{"primary-type":"Album"}}]}
+            """ : uri.Contains("/release/os") ? """
+            {"media":[{"tracks":[{"title":"home menu"},{"title":"r e f l e c t i o n s"},{"title":"interface loading"}]}]}
+            """ : ReflectionsRecordings);
+
+        var album = await provider.FindPlayableAsync("dream os", "alyssa");
+        Assert.Equal(("dream OS", "alyzea"), (album!.Title, album.Artist));
+        Assert.Equal(["home menu", "r e f l e c t i o n s", "interface loading"], album.Tracks.Select(t => t.Title));
+        Assert.Null(await provider.FindPlayableAsync("dream os", "zork"));
+        Assert.Null(await provider.FindPlayableAsync("reflections", "bob"));
+    }
+
+    [Theory]
+    [InlineData("dream OS", "dream os", 1.0)]
+    [InlineData("reflections", "r e f l e c t i o n s", 0.9)]
+    [InlineData("beyonce", "Beyoncé", 0.9)]
+    [InlineData("simon and garfunkel", "Simon & Garfunkel", 0.9)]
+    [InlineData("maroon five", "Maroon 5", 0.9)]
+    [InlineData("twenty one pilots", "21 Pilots", 0.9)]
+    [InlineData("beatles", "The Beatles", 0.9)]
+    [InlineData("hello", "Hello (feat. Someone)", 0.9)]
+    [InlineData("alyssa", "alyzea", 0.6)]
+    [InlineData("bang", "bing", 0.0)]
+    [InlineData("alaska", "alyzea", 0.0)]
+    public void Fit_ExactThenSquashedThenNearThenSoundAlike(string spoken, string actual, double fit) =>
+        Assert.Equal(fit, MusicBrainzFactProvider.Fit(spoken, actual, sounds: true), 3);
+
+    [Fact]
+    public void Fit_SoundAlikesOnlyForArtists() => Assert.Equal(0, MusicBrainzFactProvider.Fit("alyssa", "alyzea"));
+
     [Fact]
     public async Task ManyRobotsAtOnce_OnlyTwoWaitInLine_TheRestGiveUpAtOnce()
     {

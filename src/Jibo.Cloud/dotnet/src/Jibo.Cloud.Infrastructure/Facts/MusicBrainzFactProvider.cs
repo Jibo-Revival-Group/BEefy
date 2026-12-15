@@ -111,11 +111,15 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
         cts.CancelAfter(PlayTimeout);
         try
         {
-            var search = await GetAsync("https://musicbrainz.org/ws/2/release/?fmt=json&limit=25&query=" +
-                Uri.EscapeDataString($"release:\"{name}\" AND artist:\"{artist}\" AND status:official"), cts.Token);
-            // That artist's own release of exactly that name; studio releases before live/compilations, then the first out.
-            var releases = search.GetProperty("releases").EnumerateArray()
-                .Where(r => Same(Credit(r), artist) && Same(r.GetProperty("title").GetString(), name))
+            // The title must match; the spoken artist only ranks, so a misheard one ("alyssa" for alyzea) still finds it.
+            var search = await GetAsync("https://musicbrainz.org/ws/2/release/?fmt=json&limit=100&query=" +
+                Uri.EscapeDataString($"+release:{Titles(name)} artist:\"{Plain(artist)}\" +status:official"), cts.Token);
+            // The closest-named release by the closest-named artist; studio releases before live/compilations, then the first out.
+            var fits = search.GetProperty("releases").EnumerateArray()
+                .Select(r => (Release: r, Fit: Fit(name, r.GetProperty("title").GetString()) * Fit(artist, Credit(r), sounds: true)))
+                .Where(r => r.Fit > 0).ToList();
+            var top = fits.Count > 0 ? fits.Max(f => f.Fit) : 0;
+            var releases = fits.Where(r => r.Fit == top).Select(r => r.Release)
                 .OrderBy(r => r.GetProperty("release-group").TryGetProperty("secondary-types", out var s) && s.GetArrayLength() > 0)
                 .ThenBy(r => r.TryGetProperty("date", out var d) && d.GetString() is { Length: > 0 } date ? date : "9999", StringComparer.Ordinal)
                 .ToList();
@@ -134,10 +138,11 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
 
             // A single of that name is the song itself.
             if (releases.Count > 0) return new(releases[0].GetProperty("title").GetString()!, Credit(releases[0])!, []);
-            var songs = await GetAsync("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=25&query=" +
-                Uri.EscapeDataString($"recording:\"{name}\" AND artist:\"{artist}\""), cts.Token);
+            var songs = await GetAsync("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=100&query=" +
+                Uri.EscapeDataString($"+recording:{Titles(name)} artist:\"{Plain(artist)}\""), cts.Token);
             var song = songs.GetProperty("recordings").EnumerateArray()
-                .FirstOrDefault(r => Same(Credit(r), artist) && Same(r.GetProperty("title").GetString(), name));
+                .Select(r => (Recording: r, Fit: Fit(name, r.GetProperty("title").GetString()) * Fit(artist, Credit(r), sounds: true)))
+                .Where(r => r.Fit > 0).OrderByDescending(r => r.Fit).FirstOrDefault().Recording;
             return song.ValueKind == JsonValueKind.Undefined ? null : new(song.GetProperty("title").GetString()!, Credit(song)!, []);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
@@ -156,6 +161,64 @@ public sealed class MusicBrainzFactProvider(HttpClient httpClient, ILogger<Music
 
     // "The Beatles" == "beatles", "Guns N' Roses" == "guns n roses".
     internal static bool Same(string? a, string? b) => a is not null && b is not null && Key(a) == Key(b);
+
+    // A search phrase for a title, plus its spaced-out spelling for one-word titles ("r e f l e c t i o n s"),
+    // which MusicBrainz's search only finds letter by letter.
+    private static string Titles(string name) =>
+        Regex.IsMatch(Plain(name), @"^\p{L}{4,20}$") ? $"(\"{Plain(name)}\" OR \"{string.Join(' ', Plain(name).ToCharArray())}\")" : $"\"{Plain(name)}\"";
+
+    private static string Plain(string s) => s.Replace("\\", "").Replace("\"", "").Trim();
+
+    // How well a spoken name fits a MusicBrainz name, the same rules as BEam's skills/music/helper/lib/loose.js:
+    // 1 the same, 0.9 the same without spaces/punctuation/accents ("reflections" = "r e f l e c t i o n s", "&" = "and",
+    // "5" = "five"), 0.7-0.75 one slip in five letters, 0.6 (artists only) sounds the same ("alyssa" = "alyzea"), 0 different.
+    internal static double Fit(string? spoken, string? actual, bool sounds = false)
+    {
+        if (spoken is null || actual is null) return 0;
+        string a = Squash(spoken), b = Squash(actual);
+        if (a.Length == 0 || b.Length == 0) return 0;
+        if (string.Equals(spoken.Trim(), actual.Trim(), StringComparison.OrdinalIgnoreCase)) return 1;
+        if (a == b) return 0.9;
+        if (Math.Min(a.Length, b.Length) < 4) return 0; // short names must match exactly
+        var near = 1 - (double)Distance(a, b) / Math.Max(a.Length, b.Length);
+        if (near >= 0.8) return 0.5 + near / 4;
+        var sound = Sound(a);
+        return sounds && sound.Length >= 5 && sound == Sound(b) ? 0.6 : 0;
+    }
+
+    private static readonly string[] Ones = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".Split(' ');
+    private static readonly string[] Tens = ",,twenty,thirty,forty,fifty,sixty,seventy,eighty,ninety".Split(',');
+
+    // shortcut: only 0-99 become words ("1999" stays digits); add more if spoken years show up in requests.
+    private static string Squash(string s)
+    {
+        s = new string(s.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+        s = Regex.Replace(s, @"\s+[(\[]?(?:feat|ft|featuring)\b.*$", "").Replace("&", " and ");
+        s = Regex.Replace(s, @"\b[0-9]{1,2}\b", m => int.Parse(m.Value) is var n && n < 20 ? Ones[n] : Tens[n / 10] + (n % 10 > 0 ? Ones[n % 10] : ""));
+        return Regex.Replace(Regex.Replace(s, @"^\s*the\s+", ""), @"[^\p{L}\p{N}]", "");
+    }
+
+    // Sound-alike letters and every vowel run made the same: "alyssa", "aliza", "alyzea" -> "alasa".
+    private static string Sound(string s)
+    {
+        s = Regex.Replace(s.Replace("ph", "f"), "c(?=[eiy])", "s");
+        s = Regex.Replace(s, "[cq]", "k").Replace("x", "ks").Replace("z", "s");
+        return Regex.Replace(Regex.Replace(s, "[aeiouy]+", "a"), @"(.)\1+", "$1");
+    }
+
+    // Edits (insert, delete, change, swap two neighbours) between two strings.
+    private static int Distance(string a, string b)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++)
+        for (var j = 0; j <= b.Length; j++)
+        {
+            d[i, j] = i == 0 ? j : j == 0 ? i : Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i, j] = Math.Min(d[i, j], d[i - 2, j - 2] + 1);
+        }
+        return d[a.Length, b.Length];
+    }
 
     private static string Key(string s) => Regex.Replace(Regex.Replace(s.ToLowerInvariant(), @"^the\s+", ""), @"[^\p{L}\p{N}]", "");
 
