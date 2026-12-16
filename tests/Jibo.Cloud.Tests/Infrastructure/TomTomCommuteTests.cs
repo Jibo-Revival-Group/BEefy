@@ -127,6 +127,38 @@ public sealed class TomTomCommuteTests
     }
 
     [Fact]
+    public async Task Provider_TwoJobs_PicksTheVoiceIdentifiedSpeakersJob()
+    {
+        using var store = new TempStore();
+        var scope = MemberCalendarFeedRecord.RobotScope(Robot);
+        store.Store.UpsertCommuteAddress(new CommuteAddressRecord { Scope = scope, MemberId = CommuteAddressRecord.HomeMemberId, Address = "home", Latitude = 1, Longitude = 1 });
+        store.Store.UpsertCommuteAddress(new CommuteAddressRecord { Scope = scope, MemberId = "zane", Address = "zane job", Latitude = 2, Longitude = 2, MemberName = "Zane Vincent" });
+        store.Store.UpsertCommuteAddress(new CommuteAddressRecord { Scope = scope, MemberId = "zoe", Address = "zoe job", Latitude = 3, Longitude = 3, MemberName = "Zoe Vincent" });
+        var routing = new FakeRouting();
+        var provider = new TomTomCommuteReportProvider(store.Store, routing, new InMemoryCloudStateStore(), new NullProvider());
+
+        // Nobody identified: the first job saved rather than a false "set up your commute".
+        Assert.NotNull(await provider.GetReportAsync(Turn(null)));
+        Assert.Equal((1d, 1d, 2d, 2d), routing.Last);
+
+        // A standalone "how's traffic" turn: no report user name, just the CONTEXT data payload the robot sent.
+        Assert.NotNull(await provider.GetReportAsync(Turn("""{"runtime":{"perception":{"speaker":"zoe","peoplePresent":[]}}}""")));
+        Assert.Equal((1d, 1d, 3d, 3d), routing.Last);
+        routing.Last = default;
+        Assert.NotNull(await new TomTomCommuteReportProvider(store.Store, routing, new InMemoryCloudStateStore(), new NullProvider())
+            .GetReportAsync(Turn("""{"runtime":{"perception":{"speaker":{"id":"zane"}}}}"""))); // new provider: no route cache
+        Assert.Equal((1d, 1d, 2d, 2d), routing.Last);
+
+        // Someone identified with no job of their own never gets another person's commute.
+        Assert.Null(await provider.GetReportAsync(Turn("""{"runtime":{"perception":{"speaker":"guest"}}}""")));
+
+        static TurnContext Turn(string? context) => new()
+        {
+            DeviceId = Robot, Attributes = new Dictionary<string, object?> { ["context"] = context }
+        };
+    }
+
+    [Fact]
     public async Task Provider_UsesTheSpeakersOwnHome_WhenBEaconHasOne()
     {
         using var store = new TempStore();

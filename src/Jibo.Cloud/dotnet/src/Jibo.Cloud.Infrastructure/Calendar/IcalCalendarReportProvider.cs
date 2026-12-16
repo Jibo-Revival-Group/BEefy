@@ -125,7 +125,7 @@ public sealed class IcalCalendarReportProvider(
     }
 
     /// <summary>The loop member id in CONTEXT's runtime.perception.speaker (a string or an object with an id).</summary>
-    private static string? ReadSpeakerId(TurnContext turn)
+    internal static string? ReadSpeakerId(TurnContext turn)
     {
         if (!turn.Attributes.TryGetValue("context", out var raw) || raw is null) return null;
         try

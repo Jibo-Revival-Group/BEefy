@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Jibo.Cloud.Application.Abstractions;
 using Jibo.Cloud.Domain.Models;
 using Jibo.Runtime.Abstractions;
+using Jibo.Cloud.Infrastructure.Calendar;
 
 namespace Jibo.Cloud.Infrastructure.Commute;
 
@@ -30,6 +31,7 @@ public sealed class TomTomCommuteReportProvider(
             ? []
             : integrationStore.GetCommuteAddresses(MemberCalendarFeedRecord.RobotScope(robot));
         var work = PickWork(addresses.Where(static item => !CommuteAddressRecord.IsHome(item.MemberId)).ToArray(),
+            IcalCalendarReportProvider.ReadSpeakerId(turn),
             ReadAttribute(turn, "personalReportUserName") ?? ReadAttribute(turn, "userName"));
         // The person's own home when BEacon has one, else the household's.
         var home = (work is null ? null : addresses.FirstOrDefault(item => item.MemberId == CommuteAddressRecord.HomeOf(work.MemberId))) ??
@@ -61,15 +63,21 @@ public sealed class TomTomCommuteReportProvider(
             (int)Math.Round(route.TrafficDelaySeconds / 60.0));
     }
 
-    /// <summary>The speaker's job by the name BEacon saved with it; one saved job is used for anyone.</summary>
-    private static CommuteAddressRecord? PickWork(CommuteAddressRecord[] jobs, string? name)
+    /// <summary>
+    /// The voice-identified speaker's job, else the job BEacon saved with the report's name; one saved job is
+    /// used for anyone. With several jobs and nobody identified, the first one saved (better than a false
+    /// "set up your commute"); someone identified who has no job of their own gets the setup reply.
+    /// </summary>
+    private static CommuteAddressRecord? PickWork(CommuteAddressRecord[] jobs, string? speaker, string? name)
     {
         if (jobs.Length == 0) return null;
-        if (string.IsNullOrWhiteSpace(name)) return jobs.Length == 1 ? jobs[0] : null;
+        if (speaker is not null && jobs.FirstOrDefault(job => string.Equals(job.MemberId, speaker, StringComparison.OrdinalIgnoreCase)) is { } own)
+            return own;
+        if (jobs.Length == 1) return jobs[0];
+        if (string.IsNullOrWhiteSpace(name)) return speaker is null ? jobs[0] : null;
         var spoken = Normalize(name);
         return jobs.FirstOrDefault(job => job.MemberName is { } saved &&
-                                          (Normalize(saved) == spoken || Normalize(saved).Split(' ')[0] == spoken.Split(' ')[0])) ??
-               (jobs.Length == 1 ? jobs[0] : null);
+                                          (Normalize(saved) == spoken || Normalize(saved).Split(' ')[0] == spoken.Split(' ')[0]));
     }
 
     private async Task<CommuteRoute?> RouteAsync(CommuteAddressRecord home, CommuteAddressRecord work, string mode,
