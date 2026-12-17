@@ -1,5 +1,7 @@
 # Open Jibo Mode Conversion Plan
 
+Status (Dec 2026): historical. Robots are pointed at a BEefy server today with BEach (on a running robot) or BEetle (when flashing), which write the hub and OTA settings; 5x1's hosted BEefy runs on a single Linux host, not Azure. The scripts under `scripts/bootstrap` still exist but are not the supported conversion path.
+
 ## Purpose
 
 This plan turns the current device bootstrap path into a repeatable Open Jibo conversion path.

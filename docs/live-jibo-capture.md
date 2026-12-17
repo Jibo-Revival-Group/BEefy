@@ -1,5 +1,7 @@
 # Live Jibo Capture
 
+Status (Dec 2026): 5x1's hosted BEefy runs on a single Linux host (systemd, Sqlite state), not Azure; the local capture workflow below still applies.
+
 ## Recommendation
 
 For the first real `.NET cloud -> physical Jibo` runs, use the existing controlled network and routing setup that already works with the Node server.
@@ -48,6 +50,9 @@ Default capture location:
 
 - repo-root `captures/http/`
 - repo-root `captures/websocket/`
+- repo-root `captures/turn/` (per-turn telemetry)
+
+Each folder keeps daily files and is pruned by age (`RetentionDays`, default 7) and size (`MaxDirectoryBytes`, default 512 MB per folder, 300 MB in `appsettings.Production.json`), oldest day first.
 
 Artifacts:
 

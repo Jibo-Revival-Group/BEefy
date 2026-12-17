@@ -1,5 +1,7 @@
 > **Historical note:** this is a planning document inherited from the OpenJibo codebase BEefy started from. Its plans for accounts, paid tiers, billing or other hosting do not describe 5x1's hosted service, which is free forever with no account, no paid tier and no billing. For how 5x1 works today see the [README](../README.md) and [5x1.com](https://www.5x1.com).
 
+Status (Dec 2026): historical. Robots are pointed at a BEefy server today with BEach (on a running robot) or BEetle (when flashing), which write the hub and OTA settings; 5x1's hosted BEefy runs on a single Linux host, not Azure. The scripts under `scripts/bootstrap` still exist but are not the supported conversion path.
+
 # Device Bootstrap Path
 
 ## Supported First Path

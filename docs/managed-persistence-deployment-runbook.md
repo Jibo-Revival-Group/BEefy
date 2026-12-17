@@ -1,5 +1,7 @@
 > **Historical note:** this is a planning document inherited from the OpenJibo codebase BEefy started from. Its plans for accounts, paid tiers, billing or other hosting do not describe 5x1's hosted service, which is free forever with no account, no paid tier and no billing. For how 5x1 works today see the [README](../README.md) and [5x1.com](https://www.5x1.com).
 
+Status (Dec 2026): obsolete for 5x1. The `openjibo-cloud-managed-deploy` workflow is no longer in the repo (only `beefy-cloud-ci.yml` remains), and the hosted BEefy runs on a single Linux host with Sqlite state. The `Jibo.Cloud.Migrations` audit and recovery commands below still exist for PostgreSQL deployments.
+
 # Managed Persistence Deployment Runbook
 
 This is the operator procedure for moving BEefy from legacy PostgreSQL snapshots to normalized PostgreSQL tables. For architectural background, see [persistence-architecture.md](persistence-architecture.md).

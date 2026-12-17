@@ -1,12 +1,17 @@
 # Single-Robot HTTP Self-Hosting
 
-BEefy normally requires an issued credential on every robot WebSocket:
+BEefy issues credentials the way the stock cloud did:
 
-- notification/API sockets use a `robot` token from `Notification.NewRobotToken`
-- NeoHub listen and proactive sockets use a `hub` token from `Account.CreateHubToken`
+- notification/API sockets get a `robot` token from `Notification.NewRobotToken`
+- NeoHub listen and proactive sockets get a `hub` token from `Account.CreateHubToken`
 
-Unknown, expired, and wrong-kind tokens are rejected. The text `v1/listen` is a
-route, not a credential.
+It does not require them. The hub routes (`/listen`, `/v1/listen`, `/proactive`,
+`/v1/proactive`) and the notification socket are accepted with or without a token,
+over plain `ws://` or `wss://`, in every deployment mode
+(`WebSocketRequestCoordinator`, `WebSocketTransportPolicy`). Sockets that present
+the same token share one session; a tokenless socket gets its own per-connection
+session, so several robots without tokens don't mix their turns. The text
+`v1/listen` is a route, never treated as a token.
 
 ## Diagnosing an incomplete robot override
 
@@ -27,7 +32,6 @@ An override that omits `entrypoint_port` can leave token issuance pointed at the
 stock endpoint. Omitting `hub_secure: false` can make Jetstream attempt TLS
 against the local endpoint. Typical evidence is a combination of:
 
-- server: `tokenFingerprint=none`, `missing token`, and HTTP 401
 - robot: `WebSocket Exception: Not authorized`
 - server: TLS `unknown ca` when the robot tries HTTPS
 - robot: `Host not found: api.jibo.com` when local DNS is incomplete
@@ -35,41 +39,16 @@ against the local endpoint. Typical evidence is a combination of:
 The local DNS override must also resolve `api.jibo.com` to the self-host server;
 Jetstream configuration alone does not redirect every robot subsystem.
 
-## Explicit tokenless compatibility mode
+## Tokenless compatibility setting (no longer needed)
 
-Some stock robots do not obtain a Hub token from a local HTTP entrypoint. A
-single-robot LAN installation can opt into a bounded compatibility mode:
+Earlier builds rejected tokenless hub sockets unless a single-robot LAN mode was
+enabled with `OpenJibo__Deployment__Mode=self-hosted-isolated` and
+`OpenJibo:SelfHosted:AllowTokenlessSingleRobotHub=true`. That setting still appears
+in the admin config list and in `SingleRobotHttpHubAccessGuard`, but the socket path
+no longer consults it: tokenless hub sockets are accepted in every mode. The
+`OPENJIBO_ALLOW_TOKENLESS_SINGLE_ROBOT_HUB` variable was never read by the code; the
+environment form of the key is `OpenJibo__SelfHosted__AllowTokenlessSingleRobotHub`.
 
-```dotenv
-OpenJibo__Deployment__Mode=self-hosted-isolated
-OPENJIBO_ALLOW_TOKENLESS_SINGLE_ROBOT_HUB=true
-```
-
-The opt-in maps to `OpenJibo:SelfHosted:AllowTokenlessSingleRobotHub`. It is
-disabled by default and is ignored unless the deployment mode is explicitly
-`self-hosted-isolated`.
-
-When enabled, a tokenless socket is accepted only when all of these are true:
-
-- the route is exactly `/listen`, `/v1/listen`, `/proactive`, or `/v1/proactive`
-- the request is plain HTTP/WebSocket, not HTTPS/WSS
-- both the Host and client address are private, loopback, link-local, or `.local`
-- no different client IP currently holds a compatibility lease
-- no `Forwarded` or `X-Forwarded-*` proxy headers are present
-- the client address holds at most two sockets, for listen and proactive
-
-Each lease lasts only for its WebSocket connection. At most two sockets from the
-same robot address can coexist so listen and proactive can both operate. A third
-socket or a second client address is rejected until the relevant existing socket
-closes.
-
-This is an operational one-client boundary, not cryptographic robot identity.
-Do not publish this mode through port forwarding, a public reverse proxy, or a
-shared untrusted LAN. Prefer issued Hub tokens whenever the robot can obtain
-them.
-
-## Hybrid and managed deployments
-
-Self-host hybrid and managed deployments must use HTTPS/WSS and issued tokens.
-The tokenless compatibility flag does not bypass HTTPS authentication, and a
-public numeric IP is not classified as a local HTTP target by the portal.
+Because hub sockets need no credential, anyone who can reach the port can open
+one. Keep a self-hosted server on a trusted LAN or behind a proxy you control,
+and don't port-forward it to the internet unless that exposure is acceptable.

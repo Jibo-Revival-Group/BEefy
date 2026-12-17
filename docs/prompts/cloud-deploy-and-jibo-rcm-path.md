@@ -1,5 +1,7 @@
 # Cloud Deploy And Jibo RCM Path Prompt
 
+Status (Dec 2026): done differently. The hosted BEefy runs at `api.5x1.com` on a single Linux host ([self-hosted-runbook.md](../self-hosted-runbook.md)), and robots are pointed at it with BEach or BEetle instead of the RCM/routing steps described here.
+
 Prepare BEefy for a lightweight v1 cloud deployment and the cleanest practical Jibo configuration path for group testing.
 
 Current repo context:

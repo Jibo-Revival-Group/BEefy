@@ -1,5 +1,7 @@
 > **Historical note:** this is a planning document inherited from the OpenJibo codebase BEefy started from. Its plans for accounts, paid tiers, billing or other hosting do not describe 5x1's hosted service, which is free forever with no account, no paid tier and no billing. For how 5x1 works today see the [README](../README.md) and [5x1.com](https://www.5x1.com).
 
+Status (Dec 2026): not followed. 5x1's hosted BEefy runs with `dotnet` under systemd on a single Linux host with Sqlite state; there is no Dockerfile, Compose stack or Azure deployment in the repo. Self-hosting uses the same `dotnet run` setup: see [self-hosted-runbook.md](self-hosted-runbook.md).
+
 # Cloud Deployment And Topology Plan
 
 ## Purpose
@@ -294,7 +296,7 @@ This is now enough to build a server-side replay smoke test and a much more exac
 Current implementation:
 
 - `scripts/cloud/Invoke-CloudSmoke.ps1` now walks the onboarding spine in order
-- `tests/Jibo.Cloud.Tests/Protocol/OnboardingReplaySmokeTests.cs` replays the same account/loop/OOBE sequence against the protocol service
+- a dedicated onboarding replay test (`OnboardingReplaySmokeTests.cs`) is no longer in the repo; OOBE protocol coverage is in `tests/Jibo.Cloud.Tests/Protocol/JiboCloudProtocolServiceTests.cs`
 - the managed and self-hosted deployment contract scripts now verify the replay smoke markers instead of the older bootstrap-only markers
 
 Minimum replayable onboarding sequence for CI:

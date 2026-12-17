@@ -1,5 +1,7 @@
 > **Historical note:** this is a planning document inherited from the OpenJibo codebase BEefy started from. Its plans for accounts, paid tiers, billing or other hosting do not describe 5x1's hosted service, which is free forever with no account, no paid tier and no billing. For how 5x1 works today see the [README](../README.md) and [5x1.com](https://www.5x1.com).
 
+Status (Dec 2026): not followed. The public site is [5x1.com](https://www.5x1.com); BEefy itself only serves the static files in `src/Jibo.Cloud/dotnet/src/Jibo.Cloud.Api/wwwroot`.
+
 # Public Site Plan
 
 ## Goal
@@ -78,4 +80,4 @@ Route a minimal form by topic: platform/community, compatibility/conversion, pro
 
 ## Initial Repo Asset
 
-A simple static site scaffold lives in [src/OpenJibo.Site](../src/OpenJibo.Site).
+The `src/OpenJibo.Site` scaffold is no longer in the repo.

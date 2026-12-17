@@ -21,10 +21,9 @@ Install:
 - PowerShell, for the Windows helper scripts
 - `openssl`, for Linux live testing on port `443` with PEM certificate material
 
-Optional for real audio experiments:
+Speech from a real robot needs a server-side recognizer. The dev launch profiles start in `Development`, where no recognizer is on, so set `OpenJibo__Stt__EnableStreamingSherpa=true` (the Sherpa model downloads to `App_Data/sherpa-models` on first use). `ffmpeg` and `whisper.cpp` are only needed if you turn on the optional whisper.cpp path (`OpenJibo__Stt__EnableLocalWhisperCpp=true`).
 
-- `ffmpeg`
-- `whisper.cpp`
+For a long-running server instead of a dev run, see [self-hosted-runbook.md](self-hosted-runbook.md).
 
 ## Run The .NET Cloud
 
@@ -60,6 +59,8 @@ Run directly without a launch profile, useful when you want to supply all URLs a
 $env:ASPNETCORE_URLS = "http://0.0.0.0:24605"
 .\scripts\cloud\Start-OpenJiboDotNet.ps1 -NoLaunchProfile
 ```
+
+Without a launch profile the app runs as `Production` and loads `appsettings.Production.json`, which turns on whisper.cpp and `ffmpeg` at `/usr/bin/...` paths. Set `ASPNETCORE_ENVIRONMENT=Development`, or set `OpenJibo__Stt__EnableLocalWhisperCpp=false` and `OpenJibo__Stt__EnableWhisperServer=false`, if those tools aren't installed; otherwise startup stops with a missing-dependency error.
 
 For a Linux live-device run on port `443`, reuse the existing PEM certificate material:
 
@@ -148,7 +149,7 @@ If a physical Jibo does not connect, confirm DNS/host routing for:
 
 - `api.jibo.com`
 - `api-socket.jibo.com`
-- `api.5x1.com`
+- `neo-hub.jibo.com`
 - `api.5x1.com`
 
 Then compare with the live runbook in [live-jibo-test-runbook.md](live-jibo-test-runbook.md).

@@ -1,5 +1,7 @@
 > **Historical note:** this is a planning document inherited from the OpenJibo codebase BEefy started from. Its plans for accounts, paid tiers, billing or other hosting do not describe 5x1's hosted service, which is free forever with no account, no paid tier and no billing. For how 5x1 works today see the [README](../../README.md) and [5x1.com](https://www.5x1.com).
 
+Status (Dec 2026): done. BEefy now transcribes with in-process streaming Sherpa (`StreamingSherpaBufferedAudioSttStrategy`, Opus decoded without ffmpeg), optionally offloaded to [BEefyER](../../BEefyER/README.md); whisper.cpp is an optional path.
+
 # STT Upgrade Path Prompt
 
 Improve the BEefy `.NET` speech-to-text path for live robot testing.

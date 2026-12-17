@@ -68,6 +68,8 @@ ASPNETCORE_URLS="https://0.0.0.0:443;http://0.0.0.0:24605" \
 ./scripts/cloud/start-dotnet-with-node-cert.sh
 ```
 
+The script runs in `Development`, where no server-side speech recognizer is on. For spoken turns add `OpenJibo__Stt__EnableStreamingSherpa=true` (the Sherpa model downloads to `App_Data/sherpa-models` on first use).
+
 3. In another terminal, run the prep checklist:
 
 ```bash
@@ -140,13 +142,13 @@ Carry these expectations into the next run:
 
 - constrained yes/no replies should be tested intentionally because they need special handling and are easy to miss if STT drifts
 - phrases intended to trigger known skills should be repeated using a small, documented wording set so we can separate routing issues from Whisper errors
-- provider-backed placeholder answers are still expected for weather, commute, calendar, news, and similar routes unless that feature path is explicitly implemented
+- weather, commute, calendar and news answers are implemented now, but weather needs `OPENWEATHER_API_KEY` and commute needs `TOMTOM_API_KEY` (see [self-hosted-runbook.md](self-hosted-runbook.md)); without them those answers can't be fetched
 
 For STT during live testing:
 
 - prefer runs where `audioTranscriptHint` or other synthetic replay cues are available
-- do not assume local `whisper.cpp` success means the audio pipeline is stable overall
-- if many turns stay pending or `ffmpeg` rejects normalized Ogg files, treat that as a speech-pipeline issue first, not an intent-mapping issue
+- Sherpa is the default recognizer; whisper.cpp is optional. Do not assume one recognizer's success means the audio pipeline is stable overall
+- if many turns stay pending (or, on the whisper.cpp path, `ffmpeg` rejects normalized Ogg files), treat that as a speech-pipeline issue first, not an intent-mapping issue
 - keep the Node server available as the comparison path for yes/no and audio-preprocessing behavior
 
 ## What To Do If The Test Fails

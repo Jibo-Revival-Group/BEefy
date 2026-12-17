@@ -1,5 +1,7 @@
 # Open Jibo Conversion Test Runbook
 
+Status (Dec 2026): historical. Robots are pointed at a BEefy server today with BEach (on a running robot) or BEetle (when flashing), which write the hub and OTA settings; 5x1's hosted BEefy runs on a single Linux host, not Azure. The scripts under `scripts/bootstrap` still exist but are not the supported conversion path.
+
 Use this checklist for the next robot session after the Linux-first conversion helper update.
 
 ## Goal

@@ -12,8 +12,8 @@ The working device path is:
 
 ```text
 Mac runs BEefy .NET cloud on 443
-Jibo resolves api.jibo.com, api-socket.jibo.com, api.5x1.com,
-and api.5x1.com to the Mac
+Jibo resolves api.jibo.com, api-socket.jibo.com and api.5x1.com
+to the Mac
 Jibo keeps /var/jibo/credentials.json region as open-jibo
 Jetstream uses api region settings for api.jibo.com and api.5x1.com
 Jibo boot script reapplies local hosts, CA, writable key overlay, and TLS patch
@@ -31,7 +31,7 @@ Mac LAN IP: 192.168.1.41
 Jibo LAN IP: 192.168.1.40
 Jibo SSH: root@<jibo-ip>, password jibo
 Jibo device/friendly id: Ghost-Instance-Onion-Silk
-Jibo serial number: BOJW-1000-0017-0820-0020
+Jibo serial number: BOJW-XXXX-XXXX-XXXX-XXXX
 Jibo expected robot id in SSM/KB: 5a0b6398faa0f0001c5d0df1
 Observed related local ids:
   symmetric key loop id: 5a0b6398faa0f0001c5d0df2
@@ -95,7 +95,7 @@ curl -k https://api.jibo.com/health
 Expected response:
 
 ```json
-{"ok":true,"service":"BEefy Cloud Api","version":"1.0.19"}
+{"ok":true,"service":"BEefy","version":"1.0.20"}
 ```
 
 ## Certificate Material
@@ -414,8 +414,7 @@ Expected (IP will vary):
 <mac-ip> api.jibo.com
 <mac-ip> api-socket.jibo.com
 <mac-ip> api.5x1.com
-<mac-ip> api.5x1.com
-{"ok":true,"service":"BEefy Cloud Api","version":"1.0.19"}
+{"ok":true,"service":"BEefy","version":"1.0.20"}
 rejectUnauthorized: false
 ```
 
@@ -457,7 +456,6 @@ Jibo must resolve these public production names to the local Mac:
 api.jibo.com
 api-socket.jibo.com
 api.5x1.com
-api.5x1.com
 ```
 
 The hosts patch has to be boot-persistent because Jibo recreates or remounts
@@ -495,7 +493,7 @@ curl https://api.jibo.com/health
 Expected, without `-k`:
 
 ```json
-{"ok":true,"service":"BEefy Cloud Api","version":"1.0.19"}
+{"ok":true,"service":"BEefy","version":"1.0.20"}
 ```
 
 If this fails with:
@@ -560,10 +558,10 @@ for `Robot_20160225.GetRobot`.
 {
   "id": "Ghost-Instance-Onion-Silk",
   "payload": {
-    "SSID": "TaylorSwift-Fi_Plus",
+    "SSID": "<wifi-ssid>",
     "connectedAt": 1781280301142,
     "platform": "12.10.0",
-    "serialNumber": "BOJW-1000-0017-0820-0020"
+    "serialNumber": "BOJW-XXXX-XXXX-XXXX-XXXX"
   }
 }
 ```
@@ -766,20 +764,18 @@ robot must keep isolated websocket turn state. If both wake on "Hey Jibo" at the
 same time while sharing one cloud session, they can both enter listen mode and
 remain stuck in the blue ring until reboot.
 
-### Authenticated Hub configuration
+### Hub tokens
 
-NeoHub connections use a per-robot token from `Account.CreateHubToken`:
+NeoHub connections normally carry a per-robot token from `Account.CreateHubToken`:
 
 ```text
 Authorization: Bearer hub-<account>-<guid>
 ```
 
-The exact route `/v1/listen` is not a token. Older self-hosted behavior mistakenly
-treated the route text `v1/listen` as a connection token, which allowed direct-IP
-clients to connect without authentication. Do not restore that fallback.
-An explicit, disabled-by-default single-robot LAN compatibility mode is documented
-in [Single-Robot HTTP Self-Hosting](single-robot-http-self-hosting.md). It does not
-restore implicit route-token behavior.
+BEefy accepts hub sockets with or without that token. Sockets with the same token
+share one cloud session; a tokenless socket gets its own per-connection session, and
+the route text `v1/listen` is never treated as a token. See
+[Single-Robot HTTP Self-Hosting](single-robot-http-self-hosting.md).
 
 
 A direct-IP override must configure both the API entrypoint that issues the token
