@@ -24,7 +24,7 @@ public sealed partial class JiboInteractionService
             await homeAssistantCommandService.DispatchConversationAsync(turn, turn.NormalizedTranscript ?? turn.RawTranscript ?? "",
                 cancellationToken) is { IsOk: true, Speech: { Length: > 0 } speech })
             return new("ha_entity_control", speech);
-        return HaEntityResult(result);
+        return HaEntityResult(result, command);
     }
 
     private async Task<JiboInteractionDecision> BuildHaEntityClarificationAsync(
@@ -43,14 +43,17 @@ public sealed partial class JiboInteractionService
         homeAssistantPendingClimateStore!.Clear(deviceId, friendlyId);
         var result = await homeAssistantCommandService!.DispatchEntityCommandAsync(
             turn, pending.EntityCommand!, cancellationToken, match.EntityId);
-        return HaEntityResult(result);
+        return HaEntityResult(result, pending.EntityCommand);
     }
 
-    private static JiboInteractionDecision HaEntityResult(HomeAssistantCommandResult? result)
+    private static JiboInteractionDecision HaEntityResult(HomeAssistantCommandResult? result,
+        HomeAssistantEntityCommandParser.EntityCommand? command = null)
     {
         var reply = result is null ? "I couldn't reach Home Assistant just now." : result.IsOk
             ? "Okay, Home Assistant completed the command." : result.IsNotFound
-                ? result.Message == "missing_area" ? "Assign me to an Area in Home Assistant so I can control this room."
+                ? result.Message == "missing_area" && command?.Scope == "area" && command.TargetName is { Length: > 0 } area
+                    ? $"I couldn't find a room called {area} in Home Assistant."
+                : result.Message == "missing_area" ? "Assign me to an Area in Home Assistant so I can control this room."
                     : "I couldn't find that device or room in Home Assistant."
                 : result.Message switch
                 {

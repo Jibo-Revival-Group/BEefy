@@ -69,6 +69,23 @@ public sealed class HomeAssistantEntityAwareTests
     }
 
     [Fact]
+    public async Task AllRoomLights_TargetsThatArea_AndSaysWhenNoAreaMatches()
+    {
+        var sent = new List<string>();
+        var (service, _) = CreateServiceWithRespondingHa(status: "not_found", message: "missing_area",
+            onCommand: command => sent.Add(command.GetRawText()));
+        var decision = await service.BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "turn off all office lights",
+            NormalizedTranscript = "turn off all office lights",
+            DeviceId = "Ghost-Instance-Onion-Silk"
+        });
+        Assert.Contains("\"targetName\":\"office\"", sent[0]);
+        Assert.Contains("\"scope\":\"area\"", sent[0]);
+        Assert.Equal("I couldn't find a room called office in Home Assistant.", decision.ReplyText);
+    }
+
+    [Fact]
     public async Task BuildDecisionAsync_Light_ExplainsMissingRobotPairing()
     {
         var (service, _) = CreateServiceWithRespondingHa(status: "error", message: "pairing_required");
