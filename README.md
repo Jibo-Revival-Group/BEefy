@@ -27,6 +27,8 @@ env \
   OpenJibo__State__Backend=Sqlite \
   OpenJibo__State__PersistencePath=/var/lib/5x1/cloud-state.json \
   OpenJibo__Stt__EnableStreamingSherpa=true \
+  OpenJibo__Stt__EnableLocalWhisperCpp=false \
+  OpenJibo__Stt__EnableWhisperServer=false \
   CONTAINER_APP_REVISION=5x1 \
   OpenJibo__Deployment__Mode=managed \
   OpenJibo__PersonalMemory__Backend=Sqlite \
@@ -37,7 +39,7 @@ env \
   --no-launch-profile
 ```
 
-Those environment names stay as they are so an existing launch keeps working. `OpenJibo__Deployment__Mode=managed` does not turn on a separate product tier. Sqlite files stay at the paths above.
+The two whisper lines keep a Sherpa-only server: without them, Production settings expect whisper.cpp and ffmpeg under `/usr/bin` and startup fails if they're missing (see the [self-hosted runbook](docs/self-hosted-runbook.md)). Those environment names stay as they are so an existing launch keeps working. `OpenJibo__Deployment__Mode=managed` does not turn on a separate product tier. Sqlite files stay at the paths above.
 
 `GET /health` returns `ok: true` with the service name and version. Hub sockets are `/v1/listen`, `/listen`, `/v1/proactive`, and `/proactive`, with or without a token. The HTTP `X-Amz-Target` calls the robot already makes stay on this same port; `Update_*` calls are forwarded to BEaker at `joap.5x1.com`. A `.env` file in the repo root is loaded at startup (see `.env.example`).
 
