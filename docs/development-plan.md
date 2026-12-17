@@ -8,13 +8,15 @@ This document is the current working plan for the BEefy hosted cloud.
 
 The production lane is the `.NET` cloud in `src/Jibo.Cloud/dotnet`. The Node server remains the protocol oracle, capture harness, and fast reverse-engineering lab, but it is no longer the long-term hosted architecture.
 
-Day-to-day feature sequencing lives in [feature-backlog.md](feature-backlog.md). Live closeout checks live in [regression-test-plan.md](regression-test-plan.md). The neutral `1.0.20` runtime shape is detailed in [release-1.0.20-plan.md](release-1.0.20-plan.md), Transcendent Software's private paid-service implementation is represented publicly by [api.5x1.com](https://api.5x1.com), and the legacy-to-current architecture map is tracked in [system-diagram-alignment.md](system-diagram-alignment.md), while this file keeps the broader evidence and architecture context.
+Status (Dec 2026): the 5x1 hosted service at [api.5x1.com](https://api.5x1.com) runs this `.NET` cloud (Release build, one Linux host under systemd, SQLite state). The `1.0.18` test evidence and gates below are kept as history; current-code corrections are marked inline.
+
+Day-to-day feature sequencing lives in [feature-backlog.md](feature-backlog.md). Live closeout checks live in [regression-test-plan.md](regression-test-plan.md). The neutral `1.0.20` runtime shape is detailed in [release-1.0.20-plan.md](release-1.0.20-plan.md), and the legacy-to-current architecture map is tracked in [system-diagram-alignment.md](system-diagram-alignment.md), while this file keeps the broader evidence and architecture context.
 
 ## Current Release Snapshot
 
 - Current BEefy Cloud release constant: `1.0.20`
 - Source of truth: [OpenJiboCloudBuildInfo.cs](../src/Jibo.Cloud/dotnet/src/Jibo.Cloud.Application/Services/OpenJiboCloudBuildInfo.cs)
-- Spoken diagnostic: `Cloud version 1 dot 0 dot 20.`
+- Spoken diagnostic: `BEefy cloud version 1 dot 0 dot 20.`
 - HTTP diagnostic: `/health` returns the same version
 - Startup diagnostic: the API logs the same version on boot
 - .NET target framework: `net10.0` across the cloud projects and cloud test project
@@ -69,7 +71,7 @@ Current API and protocol scope:
 - WebSocket acceptance for `api-socket.jibo.com`, `api.5x1.com`, `api.5x1.com` listen, and `api.5x1.com/v1/proactive`
 - token/session issuance for account, hub, and robot startup flows
 - starter account, notification, loop, media, key, person, backup, robot, update, and upload/log handling
-- media lookup through `/media/{path}`
+- media lookup through `/media/{path}` (current code: removed; `Media_20160725` ops store nothing because photos stay on the robot, and `/media/loop-member-photo/...` is the only `/media` route)
 - `GetUpdateFrom` returns no content when no staged update exists
 - the phantom-update false positive is now traced to robot-side OTA state, not the cloud bridge: the update menu trusts scheduler/KB `updatesAvailable` state, while the cloud `GetUpdateFrom` handler remains only a compatibility shape for the updater helper
 
@@ -82,6 +84,7 @@ Current websocket scope:
 - synthetic transcript hint support for fixture-driven parity
 - opt-in local `ffmpeg` plus `whisper.cpp` STT path for discovery
 - opt-in hosted Azure Speech STT for managed deployments, using the same buffered-audio decode chain but skipping the local whisper tool dependency
+- current STT also includes a resident `whisper-server` path (`OpenJibo:Stt:EnableWhisperServer`, on in production), an opt-in streaming sherpa-onnx path, and BEefyER, a separate realtime ASR worker that connects outward to BEefy when enabled ([BEefyER/README.md](../BEefyER/README.md))
 - local whisper only attempts external decoding when buffered audio contains an Opus identification header
 - auto-finalize thresholds for buffered audio after a real listen phase
 - late-audio ignore windows after completed turns
@@ -102,10 +105,9 @@ Current websocket scope:
 
 Current state and persistence scope:
 
-- `InMemoryCloudStateStore` remains the runtime store
-- a local JSON persistence bridge is enabled by default at `App_Data/cloud-state.json`
-- persisted state currently covers staged updates, media metadata, and backup metadata
-- this is a bridge toward Azure SQL and Blob Storage, not the final hosted storage architecture
+- `InMemoryCloudStateStore` remains the runtime store for file and SQLite backends; `PostgreSql` uses normalized repositories
+- `OpenJibo:State:Backend` selects `Sqlite` (default), `File`, `PostgreSql`, `AzureBlob`, or `AzureSql`; SQLite writes `App_Data/cloud-state.db` by default (the `.db` sibling of `OpenJibo:State:PersistencePath`), and production uses `/var/lib/5x1/cloud-state.db`
+- conversation history is kept separately in SQLite (`SqliteConversationHistory`)
 
 ## Implemented In Current `1.0.18` Source
 
@@ -113,7 +115,7 @@ The following behavior is present in source and covered by focused tests:
 
 - `cloud version` speech and `/health` version reporting share `OpenJiboCloudBuildInfo.Version`
 - `cloud version` is a one-shot diagnostic: it speaks the version without opening a follow-up turn, then shields the speech tail from self-listen artifacts such as the Test 27 `Cloudford.` capture
-- the spoken cloud-version diagnostic avoids saying `Jibo`, because Test 29 showed the prior `Open Jibo Cloud version...` wording could trigger local hotphrase barge-in during Nimbus TTS
+- the spoken cloud-version diagnostic avoids saying `Jibo` (current wording: `BEefy cloud version ...`), because Test 29 showed the prior `Open Jibo Cloud version...` wording could trigger local hotphrase barge-in during Nimbus TTS
 - hosted turn results, fallback matches, and local skill redirects now emit `match.skipSurprises = true` so stock BE does not route settled cloud/local responses into `@be/surprises`
 - apostrophes are no longer escaped to `&apos;` in spoken ESML, while `&`, `<`, `>`, and `"` remain escaped
 - radio voice launch supports `open the radio` and genre launch such as `play country music`, using local `@be/radio` `menu` payloads, `SKILL_REDIRECT`, and silent completion
@@ -135,7 +137,7 @@ The following behavior is present in source and covered by focused tests:
 - photo flows route `open photo gallery`, observed `open photogal`, `snap a picture`, and `open photobooth` to the matching gallery/create local skills
 - passive gallery/create/settings context does not reopen a stale cloud turn
 - active local prompts under gallery/settings context are preserved so short `yes`/`no` answers can finalize the prompt instead of being suppressed as passive context
-- media metadata persists across store recreation and `/media/{path}` can serve the current text-body placeholder payload
+- media metadata persists across store recreation and `/media/{path}` can serve the current text-body placeholder payload (since removed: photos now stay on the robot and BEefy stores no media)
 - constrained yes/no handling covers `clock/alarm_timer_change`, `clock/alarm_timer_none_set`, `create/is_it_a_keeper`, `shared/yes_no`, `settings/download_now_later`, `surprises-date/offer_date_fact`, `surprises-ota/want_to_download_now`, and `$YESNO` hints
 - outbound constrained yes/no responses strip unrelated `globals/*` rules so stock OS stays local
 - no-input fallback for constrained yes/no prompts emits local `LISTEN`/`EOS` instead of relaunching generic Nimbus speech, including `shared/yes_no` after STT failure
@@ -202,21 +204,21 @@ These are not blockers for calling `1.0.18` complete unless the live test shows 
 
 - local `whisper.cpp` STT remains a discovery seam, not production ASR
 - media upload/body handling now has a binary-safe storage seam, with final gallery originals/thumbnails surfacing still a later follow-up
-- state persistence is local JSON, not Azure SQL / Blob Storage
+- state persistence was local JSON at the time; current code defaults to SQLite (see Current state and persistence scope)
 - update, backup, and restore are now end-to-end proven at the persistence-rehydration level, and the `jibo test 22` / Test 26 / Test 27 / Test 28 sluggishness appears tied to robot-local backup status/load, startup reconnect state, or previously unsuppressed end-of-skill surprises; Test 31 also captured a legacy `Backup_20170222.List` startup query, which reinforces that the local backup/status path is real even before a user asks for backup
 - Tests 27 and 28 showed backup/surprise behavior without corresponding `Backup_*` HTTP traffic; Test 28 isolated the unsuppressed `@be/surprises` lifecycle handoff after Nimbus
 - deployed-build verification needs to prove that synthetic BEefy websocket events are gone from the hosted artifact, not just from source
-- news content is synthetic; `jibo test 23` proved the path but not live provider-backed headlines
+- news content was synthetic at the time; current code fetches headlines from Google News (`GoogleNewsBriefingProvider`) and keeps the synthetic briefing only as a fallback
 - alarm replacement yes/no, alarm voice delete/menu agreement, empty-gallery voice `yes`, and long blue-ring cleanup still need successful live proof after the Test 30 source fixes
-- weather, calendar, commute, personal report, identity, memory, and proactivity are still mostly discovery or placeholder content paths
-- remaining stop/volume variants still need live stock-OS proof beyond Test 26's `Never mind.` and `Set Volume 2-6.` passes; robot age and command-versus-question personality routing are not implemented yet
+- weather, calendar, commute, personal report, identity, memory, and proactivity were still mostly discovery or placeholder content paths; current code has OpenWeather weather, iCal calendar feeds, TomTom commute and a provider-backed personal report
+- remaining stop/volume variants still need live stock-OS proof beyond Test 26's `Never mind.` and `Set Volume 2-6.` passes; robot age (`how old are you`) and the first command-versus-question split (`dance` vs `do you like to dance`) have since shipped
 
 ## `1.0.20` Direction
 
 After `1.0.19` is closed out, `1.0.20` should focus on proving the remaining regression gaps and keeping the release queue tidy:
 
 - finish update, backup, and restore proof without the phantom-update false positive
-- build the real grocery capture flow, because the legacy snapshot only shows canned shopping/to-do refusals
+- build the real grocery capture flow, because the legacy snapshot only shows canned shopping/to-do refusals (status: a household-list flow was built in `1.0.20` and later removed; current code has no grocery/shopping list intent)
 - separate bare `twerk` from the greeting-looking fallback and keep the polite `can you twerk` route working too; the intent is already source-backed and the remaining gap is robot-side STT landing
 - keep motion and sleep parity under review so the robot does not fall into the wrong state after a command; the sleep path appears to need a visible ASLEEP loop, not just the entry transition, and the legacy behavior is event-driven rather than timer-driven with wake driven by `dayStarts`, `headTouch`, or `hjHeard`
 - harden STT and turn-finalization for the short utterances that still misfire
@@ -224,6 +226,8 @@ After `1.0.19` is closed out, `1.0.20` should focus on proving the remaining reg
 - keep the backlog ordered so each regression item stays paired with a concrete proof target
 
 ## Azure Direction
+
+Status (Dec 2026): this was the OpenJibo plan. The 5x1 production service does not use Azure: it runs on a single Linux host under systemd with SQLite state (`OpenJibo:State:Backend = Sqlite`). The Azure adapters (`AzureBlob`, `AzureSql`, Azure Speech) remain in the code as options.
 
 The target hosted footprint remains:
 

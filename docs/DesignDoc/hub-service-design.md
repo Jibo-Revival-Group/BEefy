@@ -1,3 +1,5 @@
+> Historical reference: this describes the Pegasus Hub service (`packages/hub`) of the original Jibo Inc. cloud (Node.js/TypeScript microservices). File paths refer to the Pegasus source tree, not this repo. BEefy reimplements the robot-facing protocol as one .NET service in `src/Jibo.Cloud/dotnet`; see [development-plan.md](../development-plan.md).
+
 # Hub Service Design Document
 
 ## Overview

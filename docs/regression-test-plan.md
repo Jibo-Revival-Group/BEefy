@@ -4,6 +4,8 @@
 
 This plan is the repeatable live regression checklist for BEefy Cloud releases.
 
+Status (Dec 2026): the `1.0.18`/`1.0.20` sections are kept as the historical checklist. Current-code differences are noted inline: the spoken diagnostic is now `BEefy cloud version ...`, news reads live Google News headlines, and the grocery/household-list flow was removed from the code.
+
 Use [live-jibo-test-runbook.md](live-jibo-test-runbook.md) for the environment setup and capture mechanics. Use this file for what to test once the robot is connected and the hosted `.NET` cloud is running.
 
 The goal is to reduce trial-and-error cycles: every live pass should prove the release theme, keep prior working paths warm, and produce enough evidence to separate payload bugs, local robot behavior, and STT quality issues.
@@ -56,7 +58,7 @@ A release is not ready until these are true or explicitly deferred in [developme
 
 - focused `.NET` cloud tests pass
 - running robot reports the expected cloud version by voice and `/health`
-- `cloud version` uses `Cloud version ...` wording and settles without self-hotphrase interruption, a self-listened `Cloudford`, or a generic chat tail
+- `cloud version` uses `BEefy cloud version ...` wording (no `Jibo`) and settles without self-hotphrase interruption, a self-listened `Cloudford`, or a generic chat tail
 - no current-release path emits obsolete openjibo-only websocket events such as synthetic pending/context/ack packets
 - known working live paths still work: startup, simple chat, radio, basic news, constrained yes/no, alarm, and gallery/create
 - any remaining failure is classified as cloud payload, local robot state, STT/audio quality, environment/routing, or deferred feature gap
@@ -78,7 +80,7 @@ Run these first so obvious environment problems do not pollute feature results:
 1. Start the `.NET` cloud using the live runbook.
 2. Confirm `/health` reports the expected version.
 3. Confirm the robot is not in a local connection-lost state; if logs show `Q4-Server_connection_lost` or a fresh `jibo-server-service` reconnect, wait for it to clear before scoring voice behavior.
-4. Ask `cloud version`; confirm Jibo speaks the same version using `Cloud version ...` wording and does not stop itself, follow with `Cloudford`, `I heard...`, a local `@be/surprises` handoff, or another generic tail reply.
+4. Ask `cloud version`; confirm Jibo speaks the same version using `BEefy cloud version ...` wording and does not stop itself, follow with `Cloudford`, `I heard...`, a local `@be/surprises` handoff, or another generic tail reply.
 5. Run one simple chat turn.
 6. Run one joke turn.
 7. Confirm websocket capture is being written before continuing.
@@ -101,9 +103,9 @@ Goal: keep the local radio redirect path proven.
 Goal: keep the Nimbus-shaped cloud skill path proven.
 
 - Say `tell me the news`.
-- Expected: Jibo plays the current synthetic quick brief.
+- Expected: Jibo reads current headlines (Google News); the synthetic quick brief is only the fallback when the provider is unavailable.
 - Capture check: `LISTEN` match includes `cloudSkill = news`, followed by a `news` `SKILL_ACTION`.
-- Current limitation: provider-backed and category-expanded headlines are deferred unless selected as the optional feature slice.
+- Current code: headlines are provider-backed (`GoogleNewsBriefingProvider`) with per-person news topics.
 
 ### Backup, OTA, And Share Yes/No
 
@@ -387,6 +389,9 @@ Capture check:
 
 #### Update And Grocery
 
+Grocery items here are obsolete: current code has no grocery/household-list intent. Run only the update/backup and `twerk` lines.
+
+
 - `update`
 - `backup`
 - `grocery list`
@@ -440,6 +445,8 @@ Capture check:
 
 #### Grocery
 
+Obsolete: the grocery/household-list flow was removed from the code; skip this section.
+
 - `grocery list`
 - `add to my grocery list milk`
 - `what's on my grocery list`
@@ -482,7 +489,7 @@ Carry these items together in one named artifact folder:
 
 - update menu, backup prompt, and restore proof
 - phantom update false positive
-- grocery list follow-up and add-item reliability
+- grocery list follow-up and add-item reliability (obsolete: removed from the code)
 - bare `twerk` and `can you twerk`
 - `go to sleep`
 - `turn around`, `spin around`, and `twirl`
@@ -517,7 +524,7 @@ For the current candidate list, add cases here when implemented:
 - stop-style aliases: `stop moving`, `stop making that noise`, `stop ignoring me`, `stop staring`, `stop talking`, `be quiet`, `be silent`, `shut up`, `quiet down`
 - presence-aware greetings: `welcome back`, `i'm home`, `i'm back`, `how are you`
 - holiday/seasonal: `show santa tracker`, `what are you thankful for`, `do you like black history month`
-- grocery aliasing: `grocery list`, `add to my grocery list milk`, `what's on my grocery list`
+- grocery aliasing: `grocery list`, `add to my grocery list milk`, `what's on my grocery list` (obsolete: removed from the code)
 - proactivity/STT: short `yes` / `no` answers to constrained yes/no prompts and Word of the Day prompts
 
 ## After The Run

@@ -4,6 +4,8 @@
 
 ## Purpose
 
+Status (Dec 2026): most of this file is history from the OpenJibo `1.0.18`-`1.0.20` work. Items marked "Current code (Dec 2026)" were checked against the code. In short: weather (OpenWeather), news (Google News), calendar (iCal feeds), commute (TomTom), Home Assistant voice control and an LLM Free Agent have shipped; the grocery/household-list flow and spoken personal-memory writes were removed; photos stay on the robot and BEefy stores no media; the 5x1 service runs on one Linux host with SQLite state rather than Azure/PostgreSQL.
+
 This backlog turns discovery into implementation slices for the hosted `.NET` cloud.
 
 Use it as the working queue when picking the next feature or bug-fix slice. The release pattern is: implement a narrow slice, test it on stock OS `1.9`, update this file with what happened, then either close the release or roll the next larger idea forward.
@@ -25,7 +27,7 @@ Shared `1.0.20` priorities remain here:
 5. define conversion profiles with JiboAutoMod for managed, community-hosted, owner-managed, hybrid, isolated, and developer choices
 6. keep api.5x1.com neutral and clearly identify every hosted provider/operator
 
-Transcendent Software's `$5/month/robot` managed membership, billing, entitlements, hosted backup policy, customer site, support, funds transparency, and paid pilot are implemented privately and represented publicly by [api.5x1.com](https://api.5x1.com).
+The original project's paid managed membership, billing, entitlements, hosted backup policy, customer site, support, funds transparency, and paid pilot were implemented privately and are not part of 5x1; the 5x1 service at [api.5x1.com](https://api.5x1.com) is free with no account or paid tier.
 
 Status key:
 
@@ -117,6 +119,7 @@ Current release theme:
   - the robot behavior feels like a cloud skill response, not generic chat playback
 - Next action:
   - keep the basic path in regression; provider-backed or category-expanded headlines can wait for `1.0.19` unless chosen as the optional feature slice
+- Current code (Dec 2026): headlines come from Google News (`GoogleNewsBriefingProvider`) with per-person topics; the synthetic briefing is only the fallback
 
 ### 3. Backup / OTA / Share Yes-No Reliability
 
@@ -268,7 +271,7 @@ Current release theme:
   - Nimbus-shaped `news` cloud-skill lane is implemented with synthetic briefing content
 - Follow-up:
   - basic live validation passed in `jibo test 23`
-  - provider-backed headlines belong in `1.0.19` or later
+  - provider-backed headlines belong in `1.0.19` or later (shipped: Google News)
 
 ### Clock / Alarm Family
 
@@ -295,8 +298,8 @@ Current release theme:
 - Result:
   - gallery, snapshot, and photobooth voice paths route to the correct local skills
   - the observed `open photogal` transcript routes to gallery
-  - media metadata persists locally
-  - `/media/{path}` serves the current text-body placeholder payload
+  - media metadata persists locally (current code: no longer; photos stay on the robot and `Media_20160725` ops store nothing)
+  - `/media/{path}` serves the current text-body placeholder payload (current code: route removed)
   - empty `gallery/gallery_preview` turns produce local no-input instead of generic Nimbus fallback speech
   - active `shared/yes_no` prompts under `@be/gallery` stay active instead of being suppressed as passive local context
   - repeated empty `create/is_it_a_keeper` turns redirect to `@be/idle` after the second miss
@@ -324,7 +327,7 @@ Current release theme:
   - `cloud_version` no longer keeps the generic follow-up mic open
   - diagnostic speech receives an eight-second late-audio ignore window
   - no-transcript hotphrase launch `LISTEN` setup packets inside that cleanup window are ignored before they can reopen a stale turn
-  - spoken diagnostic wording is now `Cloud version ...` rather than `Open Jibo Cloud version ...`, avoiding the self-hotphrase phrase found in Test 29
+  - spoken diagnostic wording is now `Cloud version ...` rather than `Open Jibo Cloud version ...`, avoiding the self-hotphrase phrase found in Test 29 (current code: `BEefy cloud version ...`, still without `Jibo`)
   - focused websocket coverage reproduces the Test 27 `Cloudford.` shape: cloud-version speech, tail `LISTEN`, and binary speech tail
 - Follow-up:
   - live smoke should confirm `cloud version` speaks `1.0.18`, carries `match.skipSurprises = true`, does not stop itself on the word `Jibo`, and settles without a generic `I heard...` reply or a local surprise handoff
@@ -429,6 +432,7 @@ These are the carryover items that need a clean proof pass first:
      `could you please add ... in my shopping list`, and `would you add ... for my to do list`
    - status: `implemented`
    - current progress: the cloud follow-up flow, inline add parsing, and focused websocket tests already cover the grocery/shopping/to-do capture path; any remaining check is live robot playback rather than backlog discovery
+   - Current code (Dec 2026): removed; there is no grocery/shopping/to-do list intent in the code now
 3. Motion and personality command parity
 - keep `go to sleep` from drifting into the wrong visible state; the legacy path is a real sleep global, the ASLEEP state is event-driven rather than timer-driven, wake is driven by `dayStarts`, `headTouch`, or `hjHeard`, and the legacy sleep behavior tree includes a sleeping-idle loop that we need to preserve so the robot stays visibly asleep
    - keep `turn around` and other motion verbs source-backed; the legacy snapshot backs the lane through `spin around` / `twirl`
@@ -594,6 +598,7 @@ These are the carryover items that need a clean proof pass first:
   - the protocol still serves the legacy text-body contract, but the original payload is now persisted separately and can be swapped to binary-native storage later
 - Progress update (`2026-07-28`):
   - focused media-create and cloud-state persistence tests now pass, so the binary-safe storage seam is proven enough to move this lane from `in progress` to `implemented`
+- Current code (Dec 2026): photos stay on the robot; `Media_20160725.Create` returns a record without storing the body and `List` returns an empty list. The media content store adapters remain in the code but the protocol does not use them for photos.
 
 ### 12. Durable Robot Attribution And Hosted Artifact Audit
 
@@ -618,6 +623,7 @@ These are the carryover items that need a clean proof pass first:
 
 - Status: `in progress`
 - Tags: `storage`, `reliability`
+- Current code (Dec 2026): the incident, revisions, and capacity numbers below are from the OpenJibo Azure Container Apps/PostgreSQL deployment. The 5x1 service runs one process on one Linux host with `OpenJibo:State:Backend = Sqlite`, which uses the snapshot-backed `InMemoryCloudStateStore`; the normalized repositories apply only to `PostgreSql`.
 - Priority: production reliability; complete before treating multi-replica hosting as safe
 - Why now:
   - the `2026-08-16/17` production incident proved that a healthy `/health` response does not mean robot traffic can complete when persistence allocations are failing
@@ -794,6 +800,7 @@ These are the carryover items that need a clean proof pass first:
 - Progress update (`2026-07-08`, owner-memory recall-me wording slice):
   - expanded owner preference recall parsing for `do you recall me saying ...`, `do you recall me telling you ...`, and `do you remember when I mentioned ...` variants, including favourite/fave spellings and embedded `what my ... is` endings, so conversational self-memory checks stay on owner-memory lookup
   - added focused guardrail coverage for the new recall-me and mentioned-when families
+- Current code (Dec 2026): the owner-preference/birthday set-and-recall routes described above were removed; spoken memory intents are now only `memory_set_name` (which points people to BEacon People on the robot) and `memory_get_name` (answered from the robot's loop roster).
 - Exit criteria:
   - ambiguous phrase handling is improved without regressions in existing `1.0.20` features
   - phrase imports are documented and traceable to Pegasus parser sources
@@ -818,6 +825,7 @@ These are the carryover items that need a clean proof pass first:
 ### 13. Provider-Backed News
 
 - Status: `in progress`
+- Current code (Dec 2026): shipped. `GoogleNewsBriefingProvider` fetches headlines (default categories from `NewsTopics.All`), with per-person news topics and story photos in the personal report; the synthetic briefing is the fallback.
 - Tags: `content`
 - Why later:
   - first protocol path is implemented, but content is synthetic
@@ -871,6 +879,7 @@ These are the carryover items that need a clean proof pass first:
   - what belongs in memory versus account/profile versus skill-specific storage
   - first safe BEefy memory slice
   - privacy and hosted-data boundaries
+- Current code (Dec 2026): conversation history is recorded in SQLite (`SqliteConversationHistory`); household people and recognition come from the robot's turn context, and the personal-memory store has no spoken writer.
 
 ### 17. Lasso / Knowledge And Event Aggregation
 
@@ -887,6 +896,7 @@ These are the carryover items that need a clean proof pass first:
 
 - Status: `discovery`
 - Tags: `protocol`, `content`
+- Current code (Dec 2026): shipped. Calendar reads iCal feeds (`IcalCalendarReportProvider`), commute uses TomTom routing (`TomTomCommuteReportProvider`, picking the voice-identified speaker's work address), weather uses OpenWeather, and news uses Google News.
 - Evidence:
   - current `.NET` catalog has placeholder replies
   - Nimbus has personal-report hooks and assets
@@ -954,6 +964,7 @@ These are the carryover items that need a clean proof pass first:
 ### 23. First Memory-Backed Personal Facts
 
 - Status: `implemented`
+- Current code (Dec 2026): removed. Birthday, preference, important-date and like/dislike set/recall phrases are no longer routed; the personal-memory store is only read (legacy tenants), for example by news topics and proactivity. Names come from BEacon People on the robot.
 - Tags: `storage`, `content`
 - Result:
   - tenant-scoped memory store abstraction is in place for personal facts
@@ -975,7 +986,7 @@ These are the carryover items that need a clean proof pass first:
   - candidate weighting uses tenant-scoped memory signals and date triggers
   - February 9 (`National Pizza Day`) can proactively launch the legacy pizza animation path
   - proactive pizza fact offer flow stores pending offer state in session metadata and resolves direct short `yes/no` turns
-  - memory parsing now includes names, anniversary-style important dates, likes/dislikes variants, and reverse favorite phrasing (`pizza is my favorite food`)
+  - memory parsing now includes names, anniversary-style important dates, likes/dislikes variants, and reverse favorite phrasing (`pizza is my favorite food`) (Current code (Dec 2026): these memory writes were removed; the selector still reads any legacy memory)
 - Follow-up:
   - expand proactivity beyond pizza to additional Pegasus-backed categories
   - add cooldown/throttle policy and observability around proactive offer frequency
@@ -1038,6 +1049,7 @@ These are the carryover items that need a clean proof pass first:
 
 - Status: `in_progress`
 - Tags: `protocol`, `content`, `storage`, `docs`
+- Current code (Dec 2026): calendar (iCal), commute (TomTom), weather (OpenWeather) and news (Google News) are provider-backed; the placeholder content described below is gone.
 - Why now:
   - personal report is a core Jibo charm surface and currently split between implemented weather speech and placeholder calendar/commute/news content
   - Pegasus weather used explicit condition animations and weather views; current BEefy weather is functional but visually lighter
@@ -1070,6 +1082,7 @@ These are the carryover items that need a clean proof pass first:
 ### 28. Grocery List Capability (Requested Feature)
 
 - Status: `in_progress`
+- Current code (Dec 2026): the household/grocery list flow was removed; there is no list intent now. The idea stays here as backlog.
 - Tags: `content`, `docs`, `storage`
 - Why now:
   - directly requested by Jibo owners and fits memory + household utility roadmap
@@ -1293,6 +1306,7 @@ These are the carryover items that need a clean proof pass first:
   - the stock Hub client or its TLS/WebSocket path is not compatible with the ASP.NET Core middleware heartbeat
 - Current compatibility mitigation:
   - disable ASP.NET Core WebSocket control-frame keepalives for the Neo Hub route. This removes the observed trigger; it is not an application-level heartbeat.
+  - Current code (Dec 2026): in place; `WebSocketRequestCoordinator` accepts the `neo-hub-listen` and `neo-hub-proactive` sockets with `KeepAliveInterval = Timeout.InfiniteTimeSpan`.
 - Next proof needed:
   - deploy the disabled-control-frame configuration and keep a robot asleep for more than three minutes; confirm no `Hubclient: received zero bytes`, `@be/greetings` fallback, or unsolicited `SLEEP` false event
   - trace Pegasus's Hub/application-level heartbeat and reconnect behavior before adding a new heartbeat; do not send WebSocket ping/keep-alive frames to stock OS `1.9` clients
@@ -1439,6 +1453,7 @@ Production reliability gate: complete [Replace Snapshot-Backed In-Memory Cloud S
    - longer-term LLM integration for more natural dialog and content generation
    - tiered brain/orchestration planning from the README, added gradually without losing Jibo's charm
    - status: `discovery`
+   - Current code (Dec 2026): Home Assistant voice control (relayed to the robot as a `SKILL_ACTION` and run by BEacon on the robot's LAN), iCal calendar, and a Claude-backed Free Agent ([free-agent.md](free-agent.md)) have shipped; pizza and rideshare have not.
    - current progress: this remains a future modernization umbrella rather than a closeout slice; the nearer dependencies are already split into `roadmap.md` Phase 5, `personal-report-parity-plan.md`, and the tiered-brain notes in `support-tiers.md`
    - next review path:
      - keep calendar and scheduling aligned with the personal-report parity work
@@ -1450,6 +1465,7 @@ Production reliability gate: complete [Replace Snapshot-Backed In-Memory Cloud S
 
 - Status: `ready`
 - Tags: `protocol`, `reliability`, `storage`, `docs`
+- Current code (Dec 2026): the first slice is in place: `POST /api/portal/lrd/beacon` (robot id plus a per-robot token from `OpenJibo:Diagnostics:BeaconTokens:<robotId>`, at most 100 lines), a bounded in-memory `RobotDiagnosticBeaconStore` (500 lines per robot, 2-minute expiry), and `GET /api/portal/lrd/beacons` / `/api/portal/lrd/beacons/{robotId}/logs`. Live proof is not recorded here.
 - Replace browser-to-robot log access with a robot-initiated authenticated diagnostic stream while preserving the merged LRD comparison workflow.
 - Preserve the current LRD UI and server polling until the beacon path has live proof.
 - First slice: explicit enrollment credential, outbound agent connection, bounded robot-log buffer keyed by the claimed canonical robot, and active-beacon status in the fleet summary.

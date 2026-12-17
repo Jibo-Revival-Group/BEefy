@@ -13,7 +13,7 @@ The current execution truth still lives in:
 - [Development plan](development-plan.md)
 - [Feature backlog](feature-backlog.md)
 - [Release 1.0.20 plan](release-1.0.20-plan.md)
-- [Transcendent Software managed BEefy Cloud service](https://api.5x1.com)
+- [5x1 hosted BEefy service](https://api.5x1.com)
 - [Cloud deployment and topology plan](cloud-deployment-topology-plan.md)
 - [Storage trust and consensus plan](storage-trust-consensus-plan.md)
 - [Device bootstrap path](device-bootstrap.md)
@@ -43,7 +43,7 @@ Bring Jibo back by giving him one conversation server, BEefy, and the rest of th
 
 ## Phase 1: Working Hosted Cloud
 
-Current state: in progress.
+Current state: live. The 5x1 hosted service runs this .NET cloud at `api.5x1.com` (Dec 2026); the work below is ongoing hardening.
 
 The near-term job is to keep the hosted cloud stable and honest:
 
@@ -99,6 +99,8 @@ BEefy is the conversation server. BEach, BEetle, BEaker, BEam, and BEnch are the
 
 After the core platform is stable, BEefy can grow into broader household value:
 
+Status (Dec 2026): several of these have shipped: calendar (iCal feeds), commute (TomTom), weather (OpenWeather), news (Google News), Home Assistant voice control (relayed through BEacon on the robot), per-person voice-ID context, and a Claude-backed Free Agent ([free-agent.md](free-agent.md)). Shopping lists and cloud-side household memory are not in the current code.
+
 - calendar and scheduling
 - smart home and Home Assistant style control
 - shopping lists and household memory
@@ -125,7 +127,7 @@ If you want the current execution truth, read:
 - [Development plan](development-plan.md)
 - [Feature backlog](feature-backlog.md)
 - [Release 1.0.20 plan](release-1.0.20-plan.md)
-- [Transcendent Software managed BEefy Cloud service](https://api.5x1.com)
+- [5x1 hosted BEefy service](https://api.5x1.com)
 
 If you want the first-device path, read:
 

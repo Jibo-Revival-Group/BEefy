@@ -1,5 +1,7 @@
 # Release `1.0.19` Closeout
 
+Status (Dec 2026): closed; kept as the release record. Since then the code changed two things described below: spoken memory writes were removed (`my name is ...` points people to BEacon People on the robot, and phrases such as `my birthday is ...` or `my favorite music is ...` are no longer stored; personal memory is read-only legacy data), and the household/grocery list flow was removed. Weather, news, calendar and commute are now provider-backed (OpenWeather, Google News, iCal, TomTom). See [development-plan.md](development-plan.md).
+
 ## Purpose
 
 This release started the shift from `1.0.18` hardening to visible feature growth and is now being kept as closeout history.

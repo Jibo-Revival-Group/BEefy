@@ -2,6 +2,8 @@
 
 # Release `1.0.20` Plan
 
+Status (Dec 2026): `1.0.20` is still the version constant in `OpenJiboCloudBuildInfo.cs`, but this queue is history. Grocery/household-list and spoken preference-memory work recorded below was later removed from the code; the Azure Container Apps/PostgreSQL deployment lane describes the OpenJibo setup, while the 5x1 service at `api.5x1.com` runs on one Linux host with SQLite state.
+
 ## Purpose
 
 This release carries `1.0.19` forward into a cleaner delivery phase.
@@ -14,11 +16,11 @@ The job for `1.0.20` is to tighten the update and backup story, prove the remain
 - Cloud version source of truth: [OpenJiboCloudBuildInfo.cs](../src/Jibo.Cloud/dotnet/src/Jibo.Cloud.Application/Services/OpenJiboCloudBuildInfo.cs)
 - Active release constant: `1.0.20`
 - Managed-service public surface: [api.5x1.com](https://api.5x1.com)
-- Repository boundary (`2026-08-18`): this release owns the neutral runtime, self-hosting, provider contracts, and shared reliability work; commercial billing, membership, support, and managed-service policy live in the separate OpenJiboCloud repository
+- Repository boundary (`2026-08-18`): this release owns the neutral runtime, self-hosting, provider contracts, and shared reliability work; commercial billing, membership, support, and managed-service policy lived in a separate OpenJibo repository and are not part of 5x1
 
 ## Release Definition
 
-The compatibility and platform work recorded below defines the neutral `1.0.20` runtime release. It must support managed providers and self-hosting without embedding one operator's billing or commercial policy into the robot-facing runtime. Transcendent Software's paid-service application and plans live in a separate private repository and are represented publicly by [api.5x1.com](https://api.5x1.com).
+The compatibility and platform work recorded below defines the neutral `1.0.20` runtime release. It must support managed providers and self-hosting without embedding one operator's billing or commercial policy into the robot-facing runtime. Paid-service plans from the original project live in a separate private repository; 5x1 (`api.5x1.com`) has no paid tier.
 
 Unrelated personality/catalog expansion should move to `1.0.21+` during the launch freeze unless it fixes a supported-cohort regression.
 
@@ -499,7 +501,7 @@ The current neutral `1.0.20` order is:
 7. publish the neutral api.5x1.com hosting-choice, community, source, documentation, and contact information architecture
 8. publish the runtime release candidate after clean migration, deployment, rollback, load, and live-device evidence
 
-Commercial membership, billing, entitlement, managed backup policy, funds transparency, and paid-pilot work are downstream consumers implemented in Transcendent Software's separate private application repository.
+Commercial membership, billing, entitlement, managed backup policy, funds transparency, and paid-pilot work belonged to the original project's separate private application repository and are not part of 5x1.
 
 ## Deferred Full Regression Milestone
 
