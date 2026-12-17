@@ -1,5 +1,7 @@
 # Turn Boundary And EOS Parity
 
+Status (Dec 2026): shipped. The early-probe thresholds below still match `WebSocketTurnFinalizationService`. Since then BEefy also gets streaming ASR boundaries: the optional BEefyER worker sends Silero acoustic endpoints, Sherpa model endpointing runs when `OpenJibo:Listen:EnableModelEndpointing` is on (BEefyER turns it on), and `UtteranceCompletenessClassifier` only delays finalization while a partial transcript looks unfinished. See [BEefyER/README.md](../../BEefyER/README.md).
+
 ## Purpose
 
 This note captures the turn boundary decision for the current Open Jibo cloud work.

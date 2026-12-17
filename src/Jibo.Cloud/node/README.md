@@ -1,5 +1,9 @@
 # Jibo.Cloud.Node
 
+Status (Dec 2026): historical reference. Production is the `.NET` server at `api.5x1.com`; robots reach it
+through BEach or BEetle, not DNS interception. This folder now only holds `open-jibo-link.js`, the Jetstream
+probe and the sanitized fixtures the `.NET` tests replay.
+
 ## Role
 
 This folder contains the protocol oracle for BEefy.
@@ -11,7 +15,8 @@ The Node server is still the best place to:
 - validate hypotheses quickly against hardware
 - produce sanitized fixtures for the .NET port
 
-It is no longer the intended production runtime.
+It is no longer the intended production runtime. `open-jibo-link.js` reads `FFMPEG_BIN`, `WHISPER_CPP_BIN`
+and `WHISPER_MODEL` for its ASR tools.
 
 ## Local Startup
 

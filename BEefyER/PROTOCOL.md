@@ -64,7 +64,13 @@ latch. BEefy does not substitute transport gaps or byte-density silence for a
 working independent detector. Firmware EOS, completeness checks and hard listen
 limits remain in force.
 
-## Optional Free Agent chat extension
+## Optional chat extension
+
+BEefy's Free Agent no longer uses this extension: it answers with Claude through
+Anthropic's API (see [docs/free-agent.md](../docs/free-agent.md)). The worker
+still implements it and BEefy's broker keeps the relay code
+(`BeefyErBroker.ChatAsync`, exercised only by tests), but no BEefy request path
+sends `chat_start`.
 
 This is an additive protocol-v1 extension on the same authenticated outbound
 WSS connection. Every chat envelope includes `version: 1` and the connection's

@@ -1,5 +1,7 @@
 # Azure Infra
 
+Status (Dec 2026): not the production path. `api.5x1.com` runs the API directly on one Linux host with SQLite state. The `openjibo-cloud-managed-deploy` workflow mentioned below was removed from the repo; the templates and the `scripts/cloud` deploy scripts remain.
+
 This folder holds the managed Azure deployment shape for Open Jibo.
 
 Current split:

@@ -16,4 +16,6 @@ Current websocket fixture depth is uneven on purpose:
 - `neo-hub-buffered-audio-header-only.flow.json` and `neo-hub-buffered-audio-mixed-short-burst.flow.json` cover the STT regression where `OpusHead` / `OpusTags` bursts should not start the speech timer, but the next real audio page should.
 - The other websocket fixtures are still mainly sequencing fixtures. They are useful for replay and guardrails, but they should not be read as proof of broader payload parity.
 
+`tests/Jibo.Cloud.Tests` links every file here into its `fixtures/` output folder; `ProtocolFixtureReplayTests` replays the `http/` requests and `JiboWebSocketServiceTests` replays all eight `websocket/` flows.
+
 Expand this folder whenever new robot traffic is captured and cleaned.

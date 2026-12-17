@@ -1,5 +1,7 @@
 # Bootstrap Scripts
 
+Status (Dec 2026): these are the original Open Jibo conversion and harness tools, kept for research. Owners convert a robot to 5x1 with BEach (running robot) or BEetle (flashing), which point it at `api.5x1.com`.
+
 These scripts support the first BEefy recovery path:
 
 - discover which hosts the robot is trying to reach
@@ -27,7 +29,7 @@ The intended flow is:
 
 On a physical robot, run `jibo-mount --rw` before any helper that writes robot partitions. The helpers are safe to inspect against a mounted copy, but the real device must be remounted writable first.
 
-The apply helper also patches `/usr/local/lib/libJiboServerService.so`. It accepts only an explicitly supported stock or already-patched hash pair: v1 (`ae82f1dd7407f8d74b287917cb9a8b24` -> `e55e18e92aa6365569f13214e0118745`), v2/lastdance (`a863a238d6f2531446d0eb0d1d358c19` -> `688ec2940ed1fc7d1b86d2fd29bc6b30`), or early-model (`e3f3e394815bebb37427f65ead579e0f` -> `db55f99018e2348c2754b1daa6e1df39`). For every supported build it replaces exactly two equal-length `jibo.com` byte sequences with `jibo.pro`. The resulting native token host is `open-jibo.jibo.pro`; Azure must bind that hostname directly to the API service.
+The apply helper also patches `/usr/local/lib/libJiboServerService.so`. It accepts only an explicitly supported stock or already-patched hash pair: v1 (`ae82f1dd7407f8d74b287917cb9a8b24` -> `e55e18e92aa6365569f13214e0118745`), v2/lastdance (`a863a238d6f2531446d0eb0d1d358c19` -> `688ec2940ed1fc7d1b86d2fd29bc6b30`), or early-model (`e3f3e394815bebb37427f65ead579e0f` -> `db55f99018e2348c2754b1daa6e1df39`). For every supported build it replaces exactly two equal-length `jibo.com` byte sequences with `jibo.pro`. The resulting native token host is `open-jibo.jibo.pro` (socket host `open-jibo-socket.jibo.pro`); whatever hosts the cloud must bind those hostnames directly to the API service (the Azure template under `infra/azure/` does).
 
 Physical-robot apply command:
 
@@ -63,14 +65,14 @@ Example:
 
 ```powershell
 .\jibo-mount --rw
-.\Scaffold-OpenJiboHarness.ps1 -SourceRoot C:\Users\JacobDubin\Downloads\jibo_full_emmc -OverlayRoot artifacts/harness-overlay -Clean
-.\Run-OpenJiboHarness.ps1 -SourceRoot C:\Users\JacobDubin\Downloads\jibo_full_emmc -OverlayRoot artifacts/harness-overlay -TargetMode open-jibo -Apply -Strict -Clean
+.\Scaffold-OpenJiboHarness.ps1 -SourceRoot C:\path\to\jibo_full_emmc -OverlayRoot artifacts/harness-overlay -Clean
+.\Run-OpenJiboHarness.ps1 -SourceRoot C:\path\to\jibo_full_emmc -OverlayRoot artifacts/harness-overlay -TargetMode open-jibo -Apply -Strict -Clean
 .\Rollback-OpenJiboConversion.ps1 -RobotRoot artifacts/harness-overlay -ApplyPath artifacts/harness-overlay\run-output\invoke\conversion-apply.json -Strict
-.\Roundtrip-OpenJiboHarness.ps1 -SourceRoot C:\Users\JacobDubin\Downloads\jibo_full_emmc -OverlayRoot artifacts/harness-overlay -TargetMode open-jibo -Strict -Clean
+.\Roundtrip-OpenJiboHarness.ps1 -SourceRoot C:\path\to\jibo_full_emmc -OverlayRoot artifacts/harness-overlay -TargetMode open-jibo -Strict -Clean
 .\Validate-OpenJiboHarnessRoundTrip.ps1 -OutputDirectory artifacts/harness-overlay-output
-.\Demo-OpenJiboHarness.ps1 -SourceRoot C:\Users\JacobDubin\Downloads\jibo_full_emmc -OverlayRoot artifacts/demo-overlay -Strict -Clean
+.\Demo-OpenJiboHarness.ps1 -SourceRoot C:\path\to\jibo_full_emmc -OverlayRoot artifacts/demo-overlay -Strict -Clean
 .\Recommend-OpenJiboHarnessMode.ps1 -Goal demo
-.\Build-LinuxFilesystemFromCopies.ps1 -SourceRoot C:\Users\JacobDubin\Downloads\jibo_full_emmc -OutputRoot artifacts/linux-fs-demo -Clean
+.\Build-LinuxFilesystemFromCopies.ps1 -SourceRoot C:\path\to\jibo_full_emmc -OutputRoot artifacts/linux-fs-demo -Clean
 .\Inspect-LinuxFilesystemDemo.ps1 -OutputRoot artifacts/linux-fs-demo5
 .\Run-OpenJiboFilesystemDemo.ps1 -DemoRoot artifacts/linux-fs-demo5\demo-root -Strict
 ```

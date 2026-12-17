@@ -37,7 +37,8 @@ OpenJibo__Stt__BeefyEr__MaxConcurrentTurns=1
 OpenJibo__Stt__BeefyEr__FinalTimeout=00:00:03
 ```
 
-Generate the secret after installing the worker's Python dependencies:
+BEefy refuses to start with BEefyER enabled and a secret shorter than 32
+characters. Generate the secret after installing the worker's Python dependencies:
 
 ```sh
 /opt/BEefyER/.venv/bin/python /opt/BEefyER/worker.py --generate-secret
@@ -162,7 +163,14 @@ worker with `--no-start-runtime` and use the same loopback realtime endpoint.
 when updating an existing installation. The Python 3.11+ worker, including
 Python 3.14, does not need PyTorch for EOS detection.
 
-## Optional Free Agent chat
+## Optional chat extension (not used by BEefy's Free Agent)
+
+BEefy no longer sends chat to BEefyER: Free Agent answers with Claude through
+Anthropic's API (`AnthropicFreeChat`; see [docs/free-agent.md](../docs/free-agent.md)).
+The worker still has this local Ollama chat extension, and BEefy's broker still
+has the relay code (`BeefyErBroker.ChatAsync`, covered by tests), but no BEefy
+request path calls it. Leave it off
+unless you use it from your own tooling.
 
 Chat is off by default and does not replace ASR. To enable it, install the
 optional HTTP client into the worker's own environment (not a system/Hermes
@@ -257,7 +265,10 @@ header, never in a URL or command argument.
 - Audio is incrementally decoded to 16 kHz mono PCM16. WebSocket queues are
   bounded. If the worker is busy, disconnected, overloaded, or fails to return a
   final result within three seconds, BEefy uses retained audio for local ASR.
-  Old results cannot complete a canceled or replaced turn.
+  Old results cannot complete a canceled or replaced turn. A turn with no reply
+  and no heartbeat pong for 4 s counts as a stalled worker: it moves to local
+  ASR, and new turns stay local for a 30 s cooldown (`StallTimeout`,
+  `StallCooldown`).
 - Reconnect delays grow from one to thirty seconds, with jitter. Reconnection
   makes the worker available for subsequent turns; it does not take over an
   existing local turn.

@@ -39,7 +39,7 @@ env \
 
 Those environment names stay as they are so an existing launch keeps working. `OpenJibo__Deployment__Mode=managed` does not turn on a separate product tier. Sqlite files stay at the paths above.
 
-`GET /health` returns `ok: true`. Hub sockets are `/v1/listen`, `/listen`, `/v1/proactive`, and `/proactive`, with or without a token. The HTTP `X-Amz-Target` calls the robot already makes stay on this same port.
+`GET /health` returns `ok: true` with the service name and version. Hub sockets are `/v1/listen`, `/listen`, `/v1/proactive`, and `/proactive`, with or without a token. The HTTP `X-Amz-Target` calls the robot already makes stay on this same port; `Update_*` calls are forwarded to BEaker at `joap.5x1.com`. A `.env` file in the repo root is loaded at startup (see `.env.example`).
 
 ## Hey Jibo
 
@@ -47,8 +47,11 @@ On BEam robots with the Agent Mode skill installed, say “Hey Jibo, let's chat,
 “let's have a conversation,” “AI mode,” or “agent mode.” Configure the provider,
 key, endpoint where needed, and model in **BEacon → Etc → Agent Mode**. BEefy
 returns transcription only for `agent/conversation` listens; the robot calls
-the LLM directly and keeps its API key local. Deploy the BEam skill before
-enabling these launch routes. Conversation turns do not run ordinary commands.
+the LLM directly and keeps its API key local. The built-in Free provider is the
+exception: its chat goes to BEefy's `/api/agent/free/chat`, which answers with
+Claude through Anthropic's API (see [Free Agent](docs/free-agent.md)). Deploy the
+BEam skill before enabling these launch routes. Conversation turns do not run
+ordinary commands.
 
 Conversations run entirely in .NET. The managed grammar matcher and native handlers use embedded, revision-pinned text resources; Node, npm, and localhost helper services are unnecessary. Existing provider configuration and personal data stores continue to work. See [native command coverage and hardware checks](docs/native-conversation.md).
 

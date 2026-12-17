@@ -2,6 +2,8 @@
 
 This note defines what "production safe" means for Open Jibo Cloud telemetry after the managed deploy proved that the current file-based capture sinks can break request handling.
 
+Status (Dec 2026): production (`api.5x1.com`) runs on one Linux host, not in a container, and has the file capture sinks on (`appsettings.Production.json`: `captures/http`, `captures/websocket`, `captures/turn`). They stay best-effort: sink writes catch their own errors, the HTTP path logs and continues when telemetry recording fails, and `CaptureRetention` prunes each folder to `RetentionDays` (7) and `MaxDirectoryBytes` (300 MB), oldest first. Serilog writes `captures/logs` (30 MB parts, newest 20 kept). No Blob-backed capture sink exists.
+
 ## Short Answer
 
 Production-safe telemetry means:

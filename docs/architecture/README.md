@@ -14,4 +14,6 @@ Current turn-boundary work lives in `turn-boundary-eos-parity.md` and captures t
 
 Current circadian work lives in `../system-diagram-alignment.md` and captures the robot-side `ALERT` / `RELAXED` / `NAP` / `FALLING_ASLEEP` / `ASLEEP` / `WAKING_UP` / `TURN_AWAY` flow plus the cloud-side sleep-state mirror.
 
+Other notes here: `telemetry-production-safety.md` (capture failure policy), `runtime-operational-metrics.md` (the `OpenJibo.Transport` meter and the Azure-era capacity report) and `runtime-load-test.md` (the Azure-era fake-robot load runs).
+
 When a decision starts as exploration, record the mapping here first, then link the active release plan to it.

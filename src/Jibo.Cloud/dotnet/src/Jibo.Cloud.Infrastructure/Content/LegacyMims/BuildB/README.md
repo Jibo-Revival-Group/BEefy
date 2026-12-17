@@ -1,5 +1,7 @@
 # Legacy MIM Build B
 
+Status (Dec 2026): this folder now holds about 3,900 MIMs under `scripted-responses/` and `emotion-responses/`, so it is no longer a small batch; the batch notes below are history. Greetings and report-skill MIMs load from the sibling `Greetings/` and `ReportSkill/` folders (`InMemoryJiboExperienceContentRepository`).
+
 This folder holds the next small import batch of legacy Jibo scripted-response MIMs.
 
 The batch is intentionally narrow so we can keep expanding personality without widening the turn-state surface faster than we can test it.

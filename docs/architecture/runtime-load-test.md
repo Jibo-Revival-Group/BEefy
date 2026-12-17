@@ -1,5 +1,7 @@
 # Runtime Connection And Turn Load Test
 
+Status (Dec 2026): historical. These measurements came from the Azure Container Apps staging/managed deployment, which production no longer uses (`api.5x1.com` runs on one Linux host with SQLite). The staging sweep workflow is gone from the repo, and `invoke-release-smoke.mjs` imports the removed `wwwroot/harness/release-smoke.mjs`, so it does not run as checked in. The `OpenJibo.Transport` instruments still exist in `TransportMetrics`, and the Azure Monitor exporter still registers only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set.
+
 Status date: `2026-08-26`
 
 The release smoke can now hold a configurable population of fake notification sockets while a rotating subset

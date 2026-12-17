@@ -6,6 +6,11 @@
 
 Its job is to restore the hosted services that physical Jibo devices still expect, while also becoming the bridge into a modern .NET runtime and future capabilities.
 
+Status (Dec 2026): the `.NET` server is the production cloud. `api.5x1.com` runs it directly as a
+Release build on a single Linux host with SQLite state (`OpenJibo:State:Backend=Sqlite`, the default),
+not on Azure or Docker. The Azure, Node and recovery sections below are the original plan and remain
+for reference; robots reach 5x1 through BEach or BEetle rather than DNS interception.
+
 ## Current Strategy
 
 The project is deliberately split into two roles:
@@ -30,7 +35,7 @@ The first milestone is a stable hosted cloud that can support:
 
 ## Hosting Direction
 
-The hosted deployment target is Azure:
+The original hosted deployment target was Azure (templates remain under `infra/azure/`):
 
 - Azure App Service with WebSockets enabled
 - Azure SQL as the system of record
@@ -97,8 +102,8 @@ from local emulation to Azure.
 
 ## Holiday Wiring
 
-Holiday lists are now sourced from a live holiday provider and merged with loop-scoped custom
-holiday records.
+Holiday lists are now sourced from a live holiday provider (Nager.Date, `NagerDateHolidayCalendarProvider`)
+and merged with loop-scoped custom holiday records.
 
 The default country code is `US`, but you can override it with:
 
@@ -117,8 +122,8 @@ The provider currently:
 - folds in birthday and holiday dates that already live in the loop-scoped holiday list
 - returns a safe empty calendar view when nothing is scheduled
 
-This keeps the personal report moving toward Pegasus-style household-aware output without forcing a
-full external calendar integration yet.
+Update: per-person iCal feeds saved in BEacon now come first (`IcalCalendarReportProvider`, robot-scoped
+feeds fetched over HTTPS). The loop-scoped provider above is the fallback when the speaker has no feed.
 
 ## Commute Wiring
 
@@ -131,8 +136,10 @@ The provider currently:
 - computes commute timing from the loop profile and the current clock
 - keeps the personal report flow aligned with the stock `Commute_*` shape
 
-The provider is intentionally conservative for now. It preserves the old report shape and gives us
-room to add a richer travel-time source later without changing the behavior layer again.
+Update: when `TOMTOM_API_KEY` is set and BEacon has saved a home and work address for the robot,
+`TomTomCommuteReportProvider` answers with live TomTom routing and traffic delay (the voice-identified
+speaker's job first). Otherwise the loop-profile provider above answers; it ignores the store's seeded
+placeholder profile, so a robot with no commute gets the setup reply.
 
 ## Recovery Strategy
 

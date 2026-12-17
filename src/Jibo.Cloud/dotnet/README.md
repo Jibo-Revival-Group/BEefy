@@ -6,7 +6,7 @@
 
 This is the production-oriented path for restoring device connectivity and creating a foundation for future runtime, AI, and OTA work.
 
-Current spoken cloud version: `Cloud version 1.0.20.`
+Current spoken cloud version: `BEefy cloud version 1.0.20.`
 
 Local startup:
 
@@ -28,14 +28,21 @@ Release hygiene reminder:
 The first implementation is a modular monolith:
 
 ```text
-Api -> Application -> Domain -> Infrastructure
+Api -> Application -> Domain
+Api -> Infrastructure -> Application, Domain
 ```
+
+`Jibo.Cloud.Migrations` holds the PostgreSQL migrator; Api and Application also reference
+`src/Jibo.Runtime.Abstractions`.
 
 This keeps deployment simple while preserving clean boundaries.
 
 ## Azure Direction
 
-The target Azure footprint is:
+Status (Dec 2026): production (`api.5x1.com`) does not run on Azure. It runs this API directly as a
+Release build on one Linux host with SQLite state. The Azure plan below is kept for reference.
+
+The target Azure footprint was:
 
 - Azure Container Apps for HTTP and WebSocket traffic
 - Azure Container Registry for the managed cloud image
@@ -84,6 +91,10 @@ The .NET implementation should:
 This folder now contains the first hosted scaffold, not just a README.
 
 The intent is to grow from a runnable dev monolith into the real Azure deployment target without abandoning the existing abstractions work.
+
+Status (Dec 2026): the lists below record the first scaffold. Real ASR now ships: streaming Sherpa,
+local whisper.cpp / whisper-server, Azure Speech and the optional BEefyER worker
+([BEefyER/README.md](../../../BEefyER/README.md)), with model endpointing and transcript correction.
 
 Current websocket scope is still intentionally narrow:
 
@@ -154,10 +165,10 @@ A third path is now available for hosted deployments:
 
 - an opt-in Azure Speech path that reuses the same buffered-audio normalization and `ffmpeg` decode step, then calls Azure Speech over HTTP for the transcript
 
-The local tool path is intentionally off by default. It exists to help map real robot audio behavior while the stable hosted cloud remains the primary goal.
+The local tool path is off in code by default (`EnableLocalWhisperCpp=false`). It exists to help map real robot audio behavior while the stable hosted cloud remains the primary goal.
 
-The checked-in API host config enables that path by default, but it no longer
-pins Linux-only tool locations. At startup BEefy resolves `ffmpeg`,
+The checked-in `appsettings.Production.json` enables it (plus `EnableWhisperServer`), but the
+resolver does not depend on its Linux tool paths. At startup BEefy resolves `ffmpeg`,
 `whisper-cli`, and the model from explicit config, environment variables,
 common Windows/Linux/macOS locations, and finally command names on `PATH`.
 
@@ -185,6 +196,8 @@ robot turns as the parity source.
 Configuration lives under `OpenJibo:Stt`:
 
 - `EnableLocalWhisperCpp`
+- `EnableWhisperServer`, `WhisperServerUrl`, `AutoStartWhisperServer`
+- `EnableStreamingSherpa`, `SherpaModelDirectory`, `SherpaDecodingMethod`
 - `EnableAzureSpeech`
 - `FfmpegPath`
 - `WhisperCliPath`
@@ -217,8 +230,9 @@ Capture-storage guidance while moving toward hosted group testing:
 
 Current local state persistence:
 
-- default path: `App_Data/cloud-state.json` under the running API directory
-- current contents: media metadata, backup metadata, and staged update metadata
+- default backend: SQLite (`OpenJibo:State:Backend`; `File`, `AzureBlob`, `AzureSql` and `PostgreSql` also exist)
+- default path: `App_Data/cloud-state.db` under the running API directory (the `.json` `PersistencePath` with a `.db` extension)
+- current contents: loops, members, robots, media, backup and staged update metadata, and other cloud state
 - current limitation: the gallery bridge still needs a later originals/thumbnails surfacing pass, but the media bodies themselves now flow through a binary-safe storage seam instead of being trapped in the text-only capture path
 
 ## Recent Protocol Fixes

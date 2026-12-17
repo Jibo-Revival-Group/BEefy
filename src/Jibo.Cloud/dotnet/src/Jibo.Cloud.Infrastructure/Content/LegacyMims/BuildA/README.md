@@ -5,7 +5,7 @@ This folder holds the first checked-in Build A legacy MIM seed set.
 Importer rules:
 
 - each `.mim` file is parsed as JSON
-- XML-style tags and `${placeholder}` tokens are stripped into spoken text
+- XML-style tags and `${placeholder}` tokens are stripped into spoken text, except in template buckets, which keep placeholders so live state (birthday, loop) can fill them
 - Build A uses declarative prompt packs only
 - imported prompts are merged into the existing in-memory catalog
 

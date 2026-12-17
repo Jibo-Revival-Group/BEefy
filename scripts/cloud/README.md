@@ -2,6 +2,8 @@
 
 These scripts help exercise the new .NET hosted cloud locally.
 
+Status (Dec 2026): production (`api.5x1.com`) runs the API directly as a Release build on one Linux host, not on Azure or Docker. The Dockerfile and `docker-compose.yml` were removed (Sep 2026), and so was the `openjibo-cloud-managed-deploy` workflow; the only workflow is `.github/workflows/beefy-cloud-ci.yml` (Python, .NET and JavaScript harness tests). The compose-stack helpers, both deployment contract checkers and `invoke-release-smoke.mjs` (it imports the removed `wwwroot/harness/release-smoke.mjs`) will not run as checked in. The Azure scripts and notes below are kept for that deployment path.
+
 - `Start-OpenJiboDotNet.ps1`
   Starts the current `.NET` cloud with local capture directories configured.
 - `Start-OpenJiboNode.ps1`
@@ -30,8 +32,8 @@ These scripts help exercise the new .NET hosted cloud locally.
   Bash contract checker for the managed deployment path and workflow markers, including the canonical managed host trio and `api.5x1.com` hostname path.
 - `Test-OpenJiboSelfHostedDeploymentContract.ps1`
   Validates the self-hosted contract by checking the Compose file, migration wrapper, and smoke script before local CI brings up the stack.
-- GitHub Actions `openjibo-cloud-managed-deploy`
-  Manual workflow that deploys the foundation, builds the managed image, deploys the ACA stack, binds the canonical API/socket/neohub hostnames, runs migrations, and smokes the deployed endpoint. The workflow defaults the robot-facing host trio to `api.5x1.com` (API, socket, and neo-hub all terminate here).
+- GitHub Actions `openjibo-cloud-managed-deploy` (removed)
+  Was a manual workflow that deployed the foundation, builds the managed image, deploys the ACA stack, binds the canonical API/socket/neohub hostnames, runs migrations, and smokes the deployed endpoint. The workflow defaults the robot-facing host trio to `api.5x1.com` (API, socket, and neo-hub all terminate here).
 - `OPENJIBO_POSTGRES_PASSWORD`
   Required when running the self-hosted PostgreSQL stack locally or in CI so the database password stays out of source control.
 - Managed Azure deploy secrets:
@@ -89,6 +91,14 @@ These scripts help exercise the new .NET hosted cloud locally.
   Scans websocket telemetry and fixtures for face, voice, speaker, person, enrollment, confidence, and score-like fields so live robot captures can be assessed before wiring them into persisted recognition observations.
 - `import-websocket-capture-fixture.py`
   Cross-platform import/sanitization helper for exported websocket fixtures.
+- `setup-asr-correction-model.py` / `export-asr-context-model.py`
+  Installs the pinned contextual masked-LM transcript corrector and its isolated CPU runtime; the export script is a one-time model export.
+- `setup-speech-translation.py`
+  Installs what BEefy needs for Jibo to speak Spanish and Romanian (`App_Data/speech-translation`). Restart BEefy afterwards.
+- `jetstream-compatibility-probe.mjs`
+  WebSocket compatibility probe; see [docs/jetstream-compatibility-probe.md](../../docs/jetstream-compatibility-probe.md).
+- `openjibo-capacity-tier-evidence.mjs`, `prepare-openjibo-managed-databases.sh`, `clone-openjibo-managed-databases.sh`, `verify-openjibo-production-database-binding.py`, `cleanup-release-smoke-authorization.sh`
+  Probes and helpers for the managed Azure path.
 
 ## Managed Azure storage
 
@@ -144,4 +154,4 @@ The managed workflow runs PostgreSQL migrations on every deploy before smoke tes
 
 The smoke helper treats `Loop_20160324.SetEnrollment` as best-effort during managed deploys. If the hosted app returns a transient `500` there, the script still continues to the recognition-observation proof so a single enrollment edge case does not block the deploy gate.
 
-See [docs/local-cloud-quickstart.md](../../docs/local-cloud-quickstart.md) for the full local (non-Docker) setup guide, and [docs/self-hosted-runbook.md](../../docs/self-hosted-runbook.md) for the single-source-of-truth Docker Compose self-hosting runbook covering configuration, building the container (including local Whisper vs. Azure Speech), and starting the stack.
+See [docs/local-cloud-quickstart.md](../../docs/local-cloud-quickstart.md) for the full local (non-Docker) setup guide, and [docs/self-hosted-runbook.md](../../docs/self-hosted-runbook.md) for running BEefy with `dotnet run` (no Docker).
