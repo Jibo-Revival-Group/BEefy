@@ -38,8 +38,9 @@ The result is a binary-safe string of the same length.
 
 ### Chunking
 
-The encoded string is split into chunks of `MAX_CHARS_PER_CODE = 25`
-characters. Each chunk becomes one QR code:
+The encoded string is split into chunks of at most `MAX_CHARS_PER_CODE = 25`
+characters (the HTML tool lets you pick 20/25/35/50 and spreads the payload
+evenly across the codes). Each chunk becomes one QR code:
 
 ```text
 <id>/<total>
@@ -58,7 +59,8 @@ The OOBE skill requires a token to authenticate the setup with the cloud. With
 OpenJibo:
 
 - From server: call `OOBE_20161026.PrepareRobot` on the running .NET server.
-  Returns a short-lived token scoped to the loop.
+  Returns a token that expires after one hour, optionally tied to a device and
+  loop.
 - Static fallback: if the server is unreachable, both tools can fall back to
   the static token `JiboLivesSo`. This works for setups where the robot connects
   to the network and then reaches the cloud.

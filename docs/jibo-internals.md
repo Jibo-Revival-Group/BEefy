@@ -105,9 +105,9 @@ Region selection comes from `credentials.json` -> `region`.
 For the working path:
 
 - `api` routes to `api.jibo.com`
-- `api` also maps the hub to `api.5x1.com`
+- `api` also maps the hub to `neo-hub.jibo.com`
 - notification WebSocket host becomes `api-socket.jibo.com`
-- the Open Jibo managed path uses `api.5x1.com`, `api.5x1.com`, and `api.5x1.com`
+- the Open Jibo managed path uses `api.5x1.com` for the API, the notification socket, and the hub
 - `libJiboServerService.so` does not use those JSON endpoint templates for `Notification.NewRobotToken`; it constructs both the signed URI and HTTPS destination as `credentials.region + ".jibo.com"`
 - the supported conversion patches the two equal-length native `jibo.com` literals to `jibo.pro`, yielding `open-jibo.jibo.pro` when the active region is `open-jibo`
 - `open-jibo.jibo.pro` is a direct API compatibility binding, not a redirect; the canonical configured API remains `api.5x1.com`

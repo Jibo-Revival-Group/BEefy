@@ -181,10 +181,13 @@ When you are at the workstation, do this in order:
 3. Keep the source image tree read-only and untouched.
 4. Point the audit helper at the overlay and confirm it reports the expected `api` baseline.
 5. Point the plan helper at the same overlay and confirm the proposed writes match the documented conversion state.
-6. Point the apply helper at the overlay and confirm it writes only:
-   - `usr/local/etc/jibo-jetstream-service.json`
+6. Point the apply helper at the overlay and confirm it writes only the staged conversion state listed in [robot-image-script-map.md](robot-image-script-map.md#apply-helpers):
+   - `usr/local/etc/jibo-jetstream-service.json` and `jibo-server-service.json`
+   - `usr/local/lib/libJiboServerService.so` (hash-gated `jibo.com` to `jibo.pro` patch)
+   - `var/jibo/credentials.json` (region `open-jibo`)
    - `skills/jibo/Jibo/Skills/oobe-config/config.json`
    - `var/jibo/identity/openjibo-conversion.json`
+   - endpoint strings in the bundled `region_config.json` and runtime JS copies
 7. Verify the helper writes backups into the apply output tree.
 8. Add a one-command reset that deletes the overlay and recreates it from the source snapshot.
 9. Add negative tests for missing or malformed `credentials.json`, Jetstream, and OOBE config.

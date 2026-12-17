@@ -1,5 +1,7 @@
 # Protocol Inventory
 
+Status (Dec 2026): early parity inventory from the spring 2026 port. The "Current .NET status" columns and the WebSocket parity, buffered audio and ASR sections describe that scaffold, not today's server: BEefy now transcribes real robot audio (remote BEefyER ASR with local whisper.cpp/Sherpa fallbacks, see [asr-jev-evaluation.md](asr-jev-evaluation.md)) and runs the native conversation path ([native-conversation.md](native-conversation.md)) instead of synthetic transcript hints.
+
 ## Purpose
 
 This document tracks the currently observed cloud surface area for Jibo and helps keep the .NET port aligned with real behavior captured by the Node prototype.
@@ -54,7 +56,7 @@ Observed from `open-jibo-link.js`:
 | `Media_20160725` | `List`, `Get`, `Create`, `Remove` | medium | implemented in current parity scaffold |
 | `Log_*` | `PutEvents`, `PutEventsAsync`, `PutBinaryAsync`, `PutAsrBinary` | medium | async upload metadata and placeholder upload endpoints implemented |
 | `Key_*` | `ShouldCreate`, `CreateSymmetricKey`, `GetRequest` | medium | implemented in current parity scaffold |
-| `Person_*` | `ListHolidays` | low | implemented in current parity scaffold |
+| `Person_*` | `ListHolidays`, `ListCommute`, `UpsertCommute` | low | implemented in current parity scaffold |
 | `Backup_*` | `List` | low | implemented in current parity scaffold |
 
 ## WebSocket Flows

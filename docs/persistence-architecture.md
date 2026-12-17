@@ -6,6 +6,10 @@ This document explains the design. It is not the deployment checklist. For the s
 legacy import, production promotion, and rollback sequence, follow
 [managed-persistence-deployment-runbook.md](managed-persistence-deployment-runbook.md).
 
+## Current Deployment (Dec 2026)
+
+Production (`api.5x1.com`, a single host) and the default configuration use `Backend: Sqlite` for both `OpenJibo:State` and `OpenJibo:PersonalMemory`: the in-memory stores save whole snapshots through `SqliteSnapshotStore` into a `.db` file next to the configured `PersistencePath` (for example `cloud-state.db`). An unset or unknown backend also means `Sqlite`. Calendar feeds and commute addresses live in a separate encrypted snapshot (`OpenJibo:UserIntegrations:PersistencePath`, default `App_Data/user-integrations.json`). The normalized PostgreSQL path described below is implemented and selectable with `Backend: PostgreSql`, but is not what production runs today.
+
 ## Goal
 
 Keep BEefy's stateful behavior portable while making durable production state database-backed and bounded.
@@ -82,7 +86,7 @@ Responsible for:
 - uploaded media metadata
 - backup manifests
 - binary references
-- loop-member profile photo bytes (384×384 JPEG under `loop-member-photo/{loopId}/{memberId}`) served only via signed capability URLs or portal session — see [loop-identity-enrollment.md](loop-identity-enrollment.md)
+- loop-member profile photo bytes (384×384 JPEG under `loop-member-photo/{loopId}/{memberId}`) served via signed `/media/loop-member-photo/...` URLs; household photos now live on the robot (BEacon), so this path is unused for household management — see [loop-identity-enrollment.md](loop-identity-enrollment.md)
 
 Payload bytes belong in Azure Blob Storage (or the self-hosted blob/file adapter) and manifests belong in PostgreSQL. Loop member photo hash/type/updated metadata live on `LoopMembers`.
 

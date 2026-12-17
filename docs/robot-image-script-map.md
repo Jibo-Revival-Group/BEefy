@@ -97,7 +97,9 @@ The apply scripts should write only the minimum staged conversion state:
 - `3.services/etc/jibo-server-service.json`
 - `3.services/lib/libJiboServerService.so`, translated on-robot to `/usr/local/lib/libJiboServerService.so`
 - `5.skills/jibo/Jibo/Skills/oobe-config/config.json`
+- `4.var/jibo/credentials.json`
 - `4.var/jibo/identity/openjibo-conversion.json`
+- endpoint strings in every bundled `@jibo/jibo-server-client` `region_config.json` copy, the AWS SDK endpoint files, and the SSM/STS/server-client runtime JS and source maps (`scripts/bootstrap/apply-openjibo-conversion.sh`); each changed file is backed up first
 
 The current conversion design intentionally keeps:
 

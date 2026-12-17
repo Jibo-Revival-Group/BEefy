@@ -19,6 +19,8 @@ if (MatchesAny(
         loweredTranscript,
         "meet someone new",
         "meet someone",
+        "meet some",
+        "meet",
         "introductions",
         "introduce yourself",
         "introduce me"))

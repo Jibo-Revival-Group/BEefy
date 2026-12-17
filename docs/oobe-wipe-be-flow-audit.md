@@ -2,6 +2,8 @@
 
 Fecha: 2026-06-12
 
+Estado (dic 2026): auditoría histórica; los números de línea de BEefy ya no coinciden. Sigue vigente que `SuspendLoop` responde `ok` sin persistir `IsSuspended` y que `SetupRobot` acepta tokens no preparados (con caducidad de 1 h; los tokens de `PrepareRobot` pasan además la comprobación de conversion readiness). `appsettings.json` ya no existe en el repo; producción usa `appsettings.Production.json`.
+
 Este documento resume la auditoria del dump `JiboOS-10.0.18`, la app React Native
 `Jibo_APP` y el servidor `.NET` de `openjibo`, con foco en cerrar el flujo
 completo de wipe -> OOBE -> servidor -> modo normal.

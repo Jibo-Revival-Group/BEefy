@@ -2,6 +2,8 @@
 
 As-of: `2026-05-07`
 
+Status (Dec 2026): phases 1-5 have largely shipped and the "BEefy Current State" below is historical. Weather sends the Hi/Lo view (`weatherHiLo`) and multi-day cards, news uses `GoogleNewsBriefingProvider`, calendar reads iCal feeds ([calendar-architecture.md](calendar-architecture.md)), and commute uses TomTom live routing ([commute-architecture.md](commute-architecture.md)). Grocery/to-do list commands are not part of BEefy ([native-conversation.md](native-conversation.md)).
+
 ## Objective
 
 Bring BEefy personal report behavior closer to original Jibo charm while keeping cloud architecture modern and provider-agnostic.

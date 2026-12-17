@@ -64,7 +64,7 @@ Current implementation progress:
 - runtime presence parsing now extracts speaker, people-present ids, and loop user first names
 - reactive and proactive greeting turns now write durable greeting-presence history into cloud state
 - proactive greeting gating now consults stored greeting history first, then falls back to the current turn metadata
-- birthday-aware proactive greetings now use the loop/person birthday memory when the current date matches
+- birthday-aware greetings now add the stock HappyBirthdayToYou line when the one person being greeted has their loop birthday (BEacon People, read from `runtime.loop.users`) today, once per person per day; the older cloud birthday-memory prefix is still read for non-local-first robots, but nothing writes it any more
 - holiday-aware proactive greetings now use the loop holiday calendar when the current date matches
 - morning proactive greetings now stay distinct from return-visit greetings so a fresh start of day still sounds like a morning greeting
 - the remaining work is to broaden the presence policy surface so it can grow into richer day-part and return-visit variations without reworking the storage seam again

@@ -12,6 +12,8 @@ Use it to keep release planning grounded in three views:
 
 As-of date: `2026-05-07`
 
+Status (Dec 2026): historical alignment snapshot; the gap columns and "Where We Are" describe May 2026. Since then: durable SQLite/PostgreSQL persistence ([persistence-architecture.md](persistence-architecture.md)), weather/news/calendar/commute providers ([personal-report-parity-plan.md](personal-report-parity-plan.md)), the native Phoenix-derived grammar and command registry ([native-conversation.md](native-conversation.md)), a SQLite launch history, and fresh hotphrase listens clearing the cloud sleep marker ([volume-sleep-audio-validation.md](volume-sleep-audio-validation.md)).
+
 ## Diagram Inputs
 
 - Legacy system architecture: `C:\Projects\jibo\pegasus\resources\system_diagram.png`

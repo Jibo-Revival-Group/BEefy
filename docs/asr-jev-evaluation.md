@@ -62,6 +62,12 @@ distribution-confidence field. Live accuracy and latency must be evaluated with
 labeled microphone transcripts; mocks verify coverage, dispatch, bounds, and
 fallback behavior, not recognition quality.
 
+The NLU slot is filled by `BeefyErNluClassifier` first: when a BEefyER worker
+with its local NLU bank is connected, its `all-minilm:33m` nearest-example match
+(accepted at `OpenJibo:Stt:BeefyEr:NluMinScore`, default 0.84, within
+`NluTimeout`, default 300 ms) decides and Jev is not called. Jev runs only when
+no BEefyER NLU worker answers.
+
 Configured Jev runs only when the existing local parser, bounded ASR command
 recovery and native conversation path have not recognized the turn. A known
 local intent or recognized native response (including conversation) skips Jev.
