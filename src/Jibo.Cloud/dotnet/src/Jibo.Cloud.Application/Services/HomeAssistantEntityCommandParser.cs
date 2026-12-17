@@ -98,8 +98,8 @@ public static class HomeAssistantEntityCommandParser
         else if (name is "all" or "all the" or "whole house" or "entire house")
             { name = ""; scope = "all"; }
         else if (name.StartsWith("in ")) { name = name[3..].Trim(); scope = "area"; }
-        // "all office lights" / "all of the office lights" name the office, not an area called "all office".
-        else if (Regex.Match(name, @"^all (?:of )?(?:the )?(?<area>.+)$") is { Success: true } all)
+        // "all office lights" / "both of the office lights" name the office, not an area called "all office".
+        else if (Regex.Match(name, @"^(?:all|both) (?:of )?(?:the )?(?<area>.+)$") is { Success: true } all)
             { name = all.Groups["area"].Value; scope = "area"; }
         else if (noun.EndsWith('s')) scope = "area";
         if (domain == "light" && (action is "turn_on" or "turn_off") && (scope is "room" or "named")) return false;

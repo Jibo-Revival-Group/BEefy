@@ -28,6 +28,8 @@ public sealed class HomeAssistantEntityCommandParserTests
     [InlineData("turn off all office lights", "light", "turn_off", "area", "office", null)]
     [InlineData("turn on all of the kitchen lights", "light", "turn_on", "area", "kitchen", null)]
     [InlineData("turn off all the living room lamps", "light", "turn_off", "area", "living room", null)]
+    [InlineData("turn on both office lights", "light", "turn_on", "area", "office", null)]
+    [InlineData("turn off both of the kitchen lights", "light", "turn_off", "area", "kitchen", null)]
     [InlineData("turn on the lights in the bedroom", "light", "turn_on", "area", "bedroom", null)]
     [InlineData("all lights off", "light", "turn_off", "all", null, null)]
     [InlineData("turn on the fans in this room", "fan", "turn_on", "room", null, null)]
