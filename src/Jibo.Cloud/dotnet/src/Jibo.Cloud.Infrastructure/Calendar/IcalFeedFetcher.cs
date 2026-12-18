@@ -15,7 +15,8 @@ public sealed record IcalFeedFetchResult(
 
 public sealed class IcalFeedFetcher(HttpClient httpClient, ILogger<IcalFeedFetcher> logger) : IIcalFeedFetcher
 {
-    public const int MaxResponseBytes = 2_000_000;
+    // Google sends a calendar's whole history; years-old calendars run well past 2 MB.
+    public const int MaxResponseBytes = 20_000_000;
     private const int MaxRedirects = 3;
 
     public async Task<IcalFeedFetchResult> FetchAsync(string icalUrl, CancellationToken cancellationToken = default)
