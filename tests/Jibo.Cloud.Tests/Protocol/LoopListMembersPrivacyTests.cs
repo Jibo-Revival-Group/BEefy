@@ -31,6 +31,26 @@ public sealed class LoopListMembersPrivacyTests
             ListMembers(JsonSerializer.Serialize(new { loopId = victimLoopId }), "Victim-Robot-Name-One"))).BodyText);
     }
 
+    [Fact]
+    public async Task SetEnrollment_WithOnlyTheMemberId_MarksTheCallingRobotsMember()
+    {
+        var store = new InMemoryCloudStateStore();
+        var loop = store.AddLoop(null, store.GetAccount().AccountId, "Victim-Robot-Name-One", "Victim-Robot-Name-One");
+        store.SyncPeopleFromLoopUsers(loop.LoopId, "Victim-Robot-Name-One",
+            [new LoopUserSnapshot("looper-alice", "Alice", "Privateson", Type: "member")]);
+        var service = new JiboCloudProtocolService(store);
+        Task Send(string? deviceId) => service.DispatchAsync(new ProtocolEnvelope
+        {
+            Method = "POST", HostName = "api.5x1.com", ServicePrefix = "Loop_20160324", Operation = "SetEnrollment",
+            DeviceId = deviceId, BodyText = """{"id":"looper-alice","face":true}"""
+        });
+
+        await Send("Attacker-Robot-Name-Two");
+        Assert.False(store.GetLoopMembers(loop.LoopId).Single(m => m.Id == "looper-alice").FaceEnrolled);
+        await Send("Victim-Robot-Name-One");
+        Assert.True(store.GetLoopMembers(loop.LoopId).Single(m => m.Id == "looper-alice").FaceEnrolled);
+    }
+
     private static (JiboCloudProtocolService, string) CreateVictim()
     {
         var store = new InMemoryCloudStateStore();

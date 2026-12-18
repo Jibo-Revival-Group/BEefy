@@ -1072,6 +1072,7 @@ public sealed partial class JiboCloudProtocolService(
             case "SetEnrollment":
             {
                 var memberId = ReadString(body, "id") ?? string.Empty;
+                loopIdForMutation = MemberLoopId(envelope, body, memberId);
                 bool? face = body?.TryGetProperty("face", out var faceEl) == true ? faceEl.GetBoolean() : null;
                 bool? voice = body?.TryGetProperty("voice", out var voiceEl) == true ? voiceEl.GetBoolean() : null;
                 try
@@ -1119,6 +1120,7 @@ public sealed partial class JiboCloudProtocolService(
             case "UpdateNickname" or "UpdatePhoneticName":
             {
                 var memberId = ReadString(body, "id") ?? string.Empty;
+                loopIdForMutation = MemberLoopId(envelope, body, memberId);
                 var nickname = operation is "UpdateNickname" ? ReadString(body, "nickname") : null;
                 var phoneticName = operation is "UpdatePhoneticName" ? ReadString(body, "phoneticName") : null;
                 try
@@ -1348,6 +1350,22 @@ public sealed partial class JiboCloudProtocolService(
         var keys = BuildLoopRobotKeys(loop);
         if (keys.Count == 0) return;
         _ = _robotNotificationRegistry.PushLoopUpdatedAsync(keys, payload, CancellationToken.None);
+    }
+
+    // The robot's SetEnrollment/UpdatePhoneticName bodies carry only the member's "id" (no loopId), so "id" is not a loop:
+    // use the calling robot's own loop that holds this member. Otherwise the change is dropped and the next loop sync
+    // tells the robot "not enrolled" again.
+    private string MemberLoopId(ProtocolEnvelope envelope, JsonElement? body, string memberId)
+    {
+        var requested = ReadString(body, "loopId");
+        if (requested is not null) return requested;
+        var caller = _identityResolver.Resolve(envelope);
+        if (!caller.IsResolved) return string.Empty;
+        return stateStore.GetLoops().FirstOrDefault(loop =>
+                   BuildLoopRobotKeys(loop).Contains(caller.DeviceId!) &&
+                   stateStore.GetLoopMembers(loop.LoopId).Any(member =>
+                       member.Id.Equals(memberId, StringComparison.OrdinalIgnoreCase)))?.LoopId
+               ?? string.Empty;
     }
 
     private HashSet<string> BuildLoopRobotKeys(LoopRecord loop)
