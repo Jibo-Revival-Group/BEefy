@@ -232,7 +232,7 @@ public sealed partial class JiboInteractionService
                 return BuildAccountRequiredDecision();
 
             return ShouldHandleProactiveGreetingTrigger(turn, triggerSource, greetingPresence)
-                ? BuildProactiveGreetingDecision(turn, greetingPresence, referenceLocalTime)
+                ? BuildGreetingsSkillDecision(turn, greetingPresence, "proactive_greeting", string.Empty, true)
                 : BuildTriggerIgnoredDecision();
         }
 
@@ -447,6 +447,9 @@ public sealed partial class JiboInteractionService
                 turn);
         }
 
+        if (ResolveGreetingsSkillIntent(semanticIntent, transcript) is { } greetingIntent)
+            return BuildGreetingsSkillDecision(turn, greetingPresence, semanticIntent, greetingIntent, false);
+
         var chitchatDecision = ChitchatStateMachine.TryBuildDecision(
             semanticIntent,
             lowered,
@@ -455,9 +458,7 @@ public sealed partial class JiboInteractionService
             chitchatEmotion,
             preferredName);
         if (chitchatDecision is not null)
-            return chitchatDecision.IntentName == "hello"
-                ? WithBirthdayLine(turn, chitchatDecision, TryResolveReferenceLocalTime(turn))
-                : chitchatDecision;
+            return chitchatDecision;
 
         // Stock RN_HappyBirthdayToJibo: the celebrating lines are only for his real birthday, the day he was
         // first powered up (sent by the robot). Any other day, or when the robot sent no date, it is not his birthday.
@@ -1771,12 +1772,6 @@ public sealed partial class JiboInteractionService
                 "robot stuff",
                 "wires, motors, belts, gears, processors, cameras",
                 "baboon part"),
-            "good_morning" => BuildReactiveGreetingDecision(turn, catalog, "good_morning", referenceLocalTime),
-            "good_afternoon" => BuildReactiveGreetingDecision(turn, catalog, "good_afternoon", referenceLocalTime),
-            "good_evening" => BuildReactiveGreetingDecision(turn, catalog, "good_evening", referenceLocalTime),
-            "good_night" => BuildReactiveGreetingDecision(turn, catalog, "good_night", referenceLocalTime),
-            "whats_up" => BuildWhatsUpDecision(turn, catalog, referenceLocalTime),
-            "goodbye" => BuildGoodbyeDecision(turn, catalog, referenceLocalTime),
             "welcome_back" => BuildScriptedGreetingDecision(
                 catalog,
                 "welcome_back",

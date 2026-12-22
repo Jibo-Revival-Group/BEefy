@@ -171,11 +171,6 @@ internal static class ChitchatStateMachine
     {
         switch (semanticIntent)
         {
-            case "hello":
-                return ScriptedResponseDecisionBuilder.BuildScriptedGreetingDecision(
-                    catalog,
-                    randomizer,
-                    "hello");
             case "robot_personality":
                 return ScriptedResponseDecisionBuilder.BuildScriptedPersonalityDecision(
                     catalog,

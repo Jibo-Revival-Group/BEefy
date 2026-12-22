@@ -24,7 +24,7 @@
         "type": "CONTEXT",
         "transID": "fixture-trans-audio-chat",
         "data": {
-          "audioTranscriptHint": "hello from buffered audio"
+          "audioTranscriptHint": "how are you"
         }
       },
       "expectedReplyTypes": []

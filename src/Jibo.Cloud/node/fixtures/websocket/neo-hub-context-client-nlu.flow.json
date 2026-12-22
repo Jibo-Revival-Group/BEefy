@@ -12,7 +12,7 @@
         "type": "LISTEN",
         "transID": "fixture-trans-nlu",
         "data": {
-          "text": "hello jibo",
+          "text": "how are you",
           "rules": [
             "wake-word"
           ]

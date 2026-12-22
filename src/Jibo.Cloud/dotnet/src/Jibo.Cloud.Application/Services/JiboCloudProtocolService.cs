@@ -2381,16 +2381,17 @@ public sealed partial class JiboCloudProtocolService(
 
     private static object MapHoliday(HolidayRecord holiday)
     {
+        var robotName = holiday.Category == "birthday" ? holiday.Name : JiboHolidayGreeting.ToRobotHoliday(holiday.Name);
         return new
         {
             id = holiday.Id,
             eventId = holiday.EventId,
-            name = holiday.Name,
+            name = robotName ?? holiday.Name,
             category = holiday.Category,
             subcategory = holiday.Subcategory,
             loopId = holiday.LoopId,
             memberId = holiday.MemberId,
-            isEnabled = holiday.IsEnabled,
+            isEnabled = holiday.IsEnabled && robotName is not null,
             date = holiday.Date,
             endDate = holiday.EndDate,
             source = holiday.Source,

@@ -101,26 +101,6 @@ public sealed class LocalFirstTests : IDisposable
     }
 
     [Fact]
-    public async Task LocalFirstTurn_BirthdayComesFromTheLoopNotCloudMemory()
-    {
-        var memory = new InMemoryPersonalMemoryStore();
-        memory.SetBirthday(new PersonalMemoryTenantScope("acct-bday", "loop-bday", Robot, "p-ada"), "March 14");
-        TurnContext BirthdayTurn(bool localFirst)
-        {
-            var turn = Turn(string.Empty, localFirst, "2026-03-14T09:00:00-05:00");
-            turn.Attributes["accountId"] = "acct-bday";
-            turn.Attributes["loopId"] = "loop-bday";
-            return turn;
-        }
-
-        var ordinary = await Service(new InMemoryCloudStateStore(), memory: memory).BuildDecisionAsync(BirthdayTurn(false));
-        var localFirst = await Service(new InMemoryCloudStateStore(), memory: memory).BuildDecisionAsync(BirthdayTurn(true));
-
-        Assert.Equal("proactive_birthday_greeting", ordinary.IntentName);
-        Assert.Equal("proactive_greeting", localFirst.IntentName);
-    }
-
-    [Fact]
     public async Task LocalFirstTurn_ReportSettingsComeFromTheTurn_AndNothingIsSaved()
     {
         var store = OpenStore();

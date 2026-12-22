@@ -118,31 +118,19 @@ internal static class LegacyMimReplySelector
         IJiboRandomizer randomizer,
         IReadOnlyList<JiboConditionedReply> replies)
     {
-        if (replies.Count == 1) return replies[0];
-
-        var maxWeight = replies.Max(reply => EffectiveWeight(reply.Weight));
-        var minWeight = replies.Min(reply => EffectiveWeight(reply.Weight));
-        var topTier = Math.Abs(maxWeight - minWeight) < 0.001
-            ? replies
-            : replies
-                .Where(reply => Math.Abs(EffectiveWeight(reply.Weight) - maxWeight) < 0.001)
-                .ToArray();
-        var pool = topTier.Count > 0 ? topTier : replies.ToArray();
-
-        if (pool.Count == 1) return pool[0];
-
-        var totalWeight = pool.Sum(reply => EffectiveWeight(reply.Weight));
+        // As Pegasus Slimmer (weightedRandomSample): every matching prompt can be picked, in proportion to its weight.
+        var totalWeight = replies.Sum(reply => EffectiveWeight(reply.Weight));
         var roll = randomizer.NextUnitInterval() * totalWeight;
         var cumulative = 0.0;
 
-        foreach (var reply in pool)
+        foreach (var reply in replies)
         {
             cumulative += EffectiveWeight(reply.Weight);
             if (roll < cumulative) return reply;
         }
 
-        return pool[^1];
+        return replies[^1];
     }
 
-    private static double EffectiveWeight(double weight) => weight <= 0 ? 0.1 : weight;
+    private static double EffectiveWeight(double weight) => weight <= 0 ? 1 : weight;
 }

@@ -82,7 +82,7 @@ public sealed class ReactiveHolidayReplyTests
     public async Task ReactiveHolidayReplyBuilder_UsesImportedChristmasLinesFromMergedCatalog()
     {
         var catalog = await new InMemoryJiboExperienceContentRepository().GetCatalogAsync();
-        var randomizer = new FirstReplyRandomizer();
+        var randomizer = new PastTheFallbacksRandomizer();
 
         var julyDecision = ReactiveHolidayReplyBuilder.BuildDecision(
             catalog,
@@ -107,10 +107,10 @@ public sealed class ReactiveHolidayReplyTests
         Assert.Contains("Merry Christmas", christmasDecision.ReplyText, StringComparison.OrdinalIgnoreCase);
     }
 
-    private sealed class FirstReplyRandomizer : IJiboRandomizer
+    private sealed class PastTheFallbacksRandomizer : IJiboRandomizer
     {
         public T Choose<T>(IReadOnlyList<T> items) => items[0];
 
-        public double NextUnitInterval() => 0.0;
+        public double NextUnitInterval() => 0.1;
     }
 }

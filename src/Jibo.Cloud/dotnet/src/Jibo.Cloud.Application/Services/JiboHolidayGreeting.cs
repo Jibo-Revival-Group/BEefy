@@ -92,6 +92,25 @@ internal static class JiboHolidayGreeting
             ["Hanukkah"] = ["Hannukah", "Chanukah"]
         };
 
+    // The holidays @be/greetings has a line for (its Holiday.mim); on any other enabled holiday it greets with silence.
+    private static readonly HashSet<string> RobotHolidays = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "April Fool's Day", "Boxing Day", "Canada Day", "Chinese New Year", "Christmas", "Cinco de Mayo", "Columbus Day",
+        "Diwali", "Dussehra", "Easter", "Eid-al-Adha", "Eid-al-Fitr", "Father's Day", "Flag Day", "Ganesh Chaturthi",
+        "Groundhog Day", "Halloween", "Hanukkah", "Holi", "Independence Day", "Kwanzaa", "Labor Day", "MLK Day",
+        "Mardi Gras", "Memorial Day", "Mother's Day", "Navratri", "New Year's Day", "New Year's Eve", "Oktoberfest",
+        "Palm Sunday", "Passover", "President's Day", "Purim", "Ramadan", "Rosh Hashanah", "St. Patrick's Day", "Sukkot",
+        "Tax Day", "Thanksgiving", "Valentine's Day", "Veterans Day"
+    };
+
+    /// <summary>The name the robot's greetings skill uses for this holiday ("Christmas Day" → "Christmas"), or null.</summary>
+    internal static string? ToRobotHoliday(string name)
+    {
+        var plain = name.Replace(",", string.Empty, StringComparison.Ordinal);
+        return RobotHolidays.TryGetValue(plain, out var exact) ? exact
+            : RobotHolidays.FirstOrDefault(known => NamesMatch(known, plain));
+    }
+
     internal static bool TryExtractHolidayClaim(string loweredTranscript, out string? holidayClaim)
     {
         holidayClaim = null;

@@ -3649,6 +3649,32 @@ public sealed class JiboCloudProtocolServiceTests
         Assert.False(string.IsNullOrWhiteSpace(payload.RootElement.GetProperty("key").GetString()));
     }
 
+    // The robot's greetings skill goes silent on an enabled holiday it has no line for.
+    [Theory]
+    [InlineData("Christmas Day", "Christmas")]
+    [InlineData("Presidents Day", "President's Day")]
+    [InlineData("Martin Luther King, Jr. Day", "MLK Day")]
+    [InlineData("Halloween", "Halloween")]
+    [InlineData("Truman Day", null)]
+    [InlineData("Good Friday", null)]
+    public async Task PersonListHolidays_UsesTheRobotsHolidayNames(string name, string? robotName)
+    {
+        var store = new InMemoryCloudStateStore();
+        store.UpsertHoliday(new HolidayRecord
+        { EventId = "test-holiday", LoopId = "loop-names", Name = name, Category = "holiday", Date = new DateOnly(2026, 5, 8), IsEnabled = true });
+
+        var result = await new JiboCloudProtocolService(store).DispatchAsync(new ProtocolEnvelope
+        {
+            HostName = "api.jibo.com", Method = "POST", ServicePrefix = "Person_20160715", Operation = "ListHolidays",
+            BodyText = """{"loopId":"loop-names"}"""
+        });
+
+        using var payload = JsonDocument.Parse(result.BodyText);
+        var holiday = payload.RootElement.EnumerateArray().Single(item => item.GetProperty("eventId").GetString() == "test-holiday");
+        Assert.Equal(robotName ?? name, holiday.GetProperty("name").GetString());
+        Assert.Equal(robotName is not null, holiday.GetProperty("isEnabled").GetBoolean());
+    }
+
     [Fact]
     public async Task PersonListHolidays_ReturnsHoliday()
     {

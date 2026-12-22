@@ -438,7 +438,7 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Fact]
-    public async Task BuildDecisionAsync_GoodMorning_UsesReactiveGreetingWithRememberedName()
+    public async Task BuildDecisionAsync_GoodMorning_LaunchesTheGreetingsSkillAndRecordsPresence()
     {
         var cloudStateStore = new InMemoryCloudStateStore();
         var service = CreateService(cloudStateStore: cloudStateStore);
@@ -458,7 +458,7 @@ public sealed class JiboInteractionServiceTests
         });
 
         Assert.Equal("good_morning", decision.IntentName);
-        Assert.Contains("morning", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("@be/greetings", decision.SkillName);
         Assert.NotNull(decision.ContextUpdates);
         Assert.Equal("ReactiveGreeting", decision.ContextUpdates![GreetingRouteKey]);
         Assert.Equal("person-a", decision.ContextUpdates[GreetingSpeakerKey]);
@@ -468,56 +468,69 @@ public sealed class JiboInteractionServiceTests
                         greeting is { LastGreetingRoute: "ReactiveGreeting", LastGreetingIntent: "good_morning" });
     }
 
-    [Fact]
-    public async Task BuildDecisionAsync_GoodMorning_UsesPersonScopedNameWhenSpeakerIsKnown()
+    // Pegasus greetings_manifest.json: these belong to the robot's @be/greetings, which has the original lines.
+    [Theory]
+    [InlineData("hello", "hello")]
+    [InlineData("hi jibo", "heyJibo")]
+    [InlineData("good morning", "goodMorning")]
+    [InlineData("well good morning everyone", "goodMorning")]
+    [InlineData("good afternoon", "goodAfternoon")]
+    [InlineData("good evening", "goodEvening")]
+    [InlineData("good night", "goodNight")]
+    [InlineData("what's up", "whatsUp")]
+    [InlineData("bye", "goodBye")]
+    [InlineData("i'm home", "imHome")]
+    [InlineData("im home", "imHome")]
+    [InlineData("im back", "imBack")]
+    public async Task BuildDecisionAsync_Greetings_LaunchTheRobotsGreetingsSkill(string transcript, string intent)
     {
-        var service = CreateService();
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext
+        { RawTranscript = transcript, NormalizedTranscript = transcript });
 
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = "good morning",
-            NormalizedTranscript = "good morning",
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-a",
-                ["loopId"] = "loop-a",
-                ["context"] =
-                    """{"runtime":{"location":{"iso":"2026-07-27T08:00:00-04:00"},"perception":{"speaker":"person-1","peoplePresent":[{"id":"person-1"}]},"loop":{"users":[{"id":"person-1","firstName":"alex"}]}}}"""
-            },
-            DeviceId = "device-a"
-        });
-
-        Assert.Equal("good_morning", decision.IntentName);
-        Assert.Contains("morning", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("@be/greetings", decision.SkillName);
+        Assert.Equal(intent, decision.SkillPayload!["localIntent"]);
+        Assert.Equal(true, decision.SkillPayload["nativeLaunch"]);
+        Assert.Empty(decision.ReplyText);
     }
 
+    // greetings_manifest.json GreetingsLaunchLast2Hours counts the robot's greetings, whoever they were for.
     [Theory]
-    [InlineData("good morning", "2026-07-27T08:00:00-04:00", "ReactiveGreeting", "Good morning")]
-    [InlineData("good morning", "2026-07-27T20:00:00-04:00", "PartOfDayCorrection", "any time of day")]
-    [InlineData("good afternoon", "2026-07-27T15:00:00-04:00", "ReactiveGreeting", "Good afternoon")]
-    [InlineData("good afternoon", "2026-07-27T21:00:00-04:00", "PartOfDayCorrection", "afternoon somewhere")]
-    [InlineData("good evening", "2026-07-27T08:00:00-04:00", "PartOfDayCorrection", "don't think it's evening")]
-    [InlineData("good night", "2026-07-27T08:00:00-04:00", "ReactiveGreeting", "Good night")]
-    public async Task BuildDecisionAsync_TimeGreetings_UsePartOfDayCorrectionWhenClaimDoesNotMatch(
-        string transcript,
-        string localIsoTime,
-        string expectedRoute,
-        string expectedReplySnippet)
+    [InlineData("robot-1", 119, "trigger_ignored")]
+    [InlineData("robot-1", 121, "proactive_greeting")]
+    [InlineData("robot-2", 5, "proactive_greeting")]
+    [InlineData(null, 5, "proactive_greeting")]
+    public async Task BuildDecisionAsync_Trigger_WaitsTwoHoursAfterTheRobotsLastGreeting(string? robot, int minutesAgo, string expected)
     {
-        var service = CreateService();
+        var history = new GreetedRobot("robot-1", DateTimeOffset.UtcNow.AddMinutes(-minutesAgo));
+        var service = new JiboInteractionService(new JiboExperienceContentCache(new InMemoryJiboExperienceContentRepository()),
+            new FirstItemRandomizer(), new InMemoryPersonalMemoryStore(), conversationHistory: history);
 
         var decision = await service.BuildDecisionAsync(new TurnContext
         {
-            RawTranscript = transcript,
-            NormalizedTranscript = transcript,
+            DeviceId = robot,
             Attributes = new Dictionary<string, object?>
             {
-                ["context"] = $"{{\"runtime\":{{\"location\":{{\"iso\":\"{localIsoTime}\"}}}}}}"
+                ["messageType"] = "TRIGGER",
+                ["triggerSource"] = "NEW_ARRIVAL",
+                ["context"] = """{"runtime":{"perception":{"speaker":"person-1","peoplePresent":[{"id":"person-1"}]}}}"""
             }
         });
 
-        Assert.Contains(expectedReplySnippet, decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(expectedRoute, decision.ContextUpdates![GreetingRouteKey]);
+        Assert.Equal(expected, decision.IntentName);
+    }
+
+    private sealed class GreetedRobot(string robot, DateTimeOffset at) : IConversationHistory
+    {
+        public void Record(ConversationHistoryRecord record) { }
+        public ConversationHistoryRecord? Latest(string robotId, string? skillId = null) => null;
+        public int Count(string robotId, string? skillId = null, DateTimeOffset? since = null) =>
+            robotId == robot && skillId == "@be/greetings" && at >= since ? 1 : 0;
+    }
+
+    private sealed class PastTheFallbacksRandomizer : IJiboRandomizer
+    {
+        public T Choose<T>(IReadOnlyList<T> items) => items[0];
+        public double NextUnitInterval() => 0.1;
     }
 
     [Theory]
@@ -532,7 +545,7 @@ public sealed class JiboInteractionServiceTests
         string expectedReplySnippet)
     {
         var cloudStateStore = new InMemoryCloudStateStore();
-        var service = CreateService(cloudStateStore: cloudStateStore);
+        var service = CreateService(cloudStateStore: cloudStateStore, randomizer: new PastTheFallbacksRandomizer());
 
         var decision = await service.BuildDecisionAsync(new TurnContext
         {
@@ -662,7 +675,7 @@ public sealed class JiboInteractionServiceTests
         });
 
         Assert.Equal("proactive_greeting", decision.IntentName);
-        Assert.Contains("Jake", decision.ReplyText, StringComparison.Ordinal);
+        Assert.Equal("@be/greetings", decision.SkillName);
         Assert.NotNull(decision.ContextUpdates);
         Assert.Equal("ProactiveGreeting", decision.ContextUpdates![GreetingRouteKey]);
         Assert.Equal("person-1", decision.ContextUpdates[GreetingSpeakerKey]);
@@ -673,274 +686,6 @@ public sealed class JiboInteractionServiceTests
                         {
                             LastGreetingRoute: "ProactiveGreeting", LastGreetingIntent: "proactive_greeting"
                         });
-    }
-
-    // BEacon People saves the birthday as loop data.birthday (noon UTC); the robot sends it as birthdate.
-    private static TurnContext BirthdayTurn(string transcript, long birthdate, bool twoPeople = false) => new()
-    {
-        RawTranscript = transcript,
-        NormalizedTranscript = transcript,
-        DeviceId = "birthday-robot",
-        Attributes = new Dictionary<string, object?>
-        {
-            ["messageType"] = transcript.Length == 0 ? "TRIGGER" : "LISTEN",
-            ["triggerSource"] = "PRESENCE",
-            ["context"] = "{\"runtime\":{\"location\":{\"iso\":\"2026-05-21T15:00:00-05:00\"},\"perception\":{\"speaker\":\"person-1\",\"peoplePresent\":[{\"id\":\"person-1\"}" +
-                          (twoPeople ? ",{\"id\":\"person-2\"}" : "") +
-                          "]},\"loop\":{\"users\":[{\"id\":\"person-1\",\"firstName\":\"jake\",\"birthdate\":" + birthdate +
-                          "},{\"id\":\"person-2\",\"firstName\":\"sam\"}]}}}"
-        }
-    };
-
-    [Fact]
-    public async Task BuildDecisionAsync_OnTheirBirthday_JiboWishesThemHappyBirthdayOncePerDay()
-    {
-        var service = CreateService(cloudStateStore: new InMemoryCloudStateStore());
-
-        var first = await service.BuildDecisionAsync(BirthdayTurn(string.Empty, 643291200000));
-        Assert.Equal("proactive_birthday_greeting", first.IntentName);
-        Assert.Equal("Happy birthday Jake!", first.ReplyText);
-        var esml = Assert.IsType<string>(first.SkillPayload!["esml"]);
-        Assert.Contains("Jake", esml, StringComparison.Ordinal);
-        Assert.Contains("birth", esml, StringComparison.Ordinal);
-
-        var again = await service.BuildDecisionAsync(BirthdayTurn(string.Empty, 643291200000));
-        Assert.NotEqual("proactive_birthday_greeting", again.IntentName);
-        var hello = await service.BuildDecisionAsync(BirthdayTurn("hello", 643291200000));
-        Assert.DoesNotContain("birthday", hello.ReplyText, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_HelloOnTheirBirthday_AddsTheBirthdayLine()
-    {
-        var decision = await CreateService(cloudStateStore: new InMemoryCloudStateStore())
-            .BuildDecisionAsync(BirthdayTurn("hello", 643291200000));
-
-        Assert.EndsWith("Happy birthday Jake!", decision.ReplyText, StringComparison.Ordinal);
-        Assert.Contains("Jake", Assert.IsType<string>(decision.SkillPayload!["esml"]), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(643377600000, false)]
-    [InlineData(643291200000, true)]
-    public async Task BuildDecisionAsync_NotTheirBirthdayOrNotAlone_NoBirthdayGreeting(long birthdate, bool twoPeople)
-    {
-        var service = CreateService(cloudStateStore: new InMemoryCloudStateStore());
-
-        var greeting = await service.BuildDecisionAsync(BirthdayTurn(string.Empty, birthdate, twoPeople));
-        var hello = await service.BuildDecisionAsync(BirthdayTurn("hello", birthdate, twoPeople));
-
-        Assert.Equal("proactive_greeting", greeting.IntentName);
-        Assert.DoesNotContain("birthday", greeting.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("birthday", hello.ReplyText, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_TriggerWithMultiplePeople_DoesNotBorrowLoopFirstName()
-    {
-        var cloudStateStore = new InMemoryCloudStateStore();
-        var service = CreateService(cloudStateStore: cloudStateStore);
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = string.Empty,
-            NormalizedTranscript = string.Empty,
-            Attributes = new Dictionary<string, object?>
-            {
-                ["messageType"] = "TRIGGER",
-                ["triggerSource"] = "PRESENCE",
-                ["context"] =
-                    """{"runtime":{"location":{"iso":"2026-05-21T15:00:00-05:00"},"perception":{"speaker":"person-1","peoplePresent":[{"id":"person-1"},{"id":"person-2"}]},"loop":{"users":[{"id":"person-1","firstName":"jake"},{"id":"person-2","firstName":"sam"}]}}}"""
-            }
-        });
-
-        Assert.Equal("proactive_greeting", decision.IntentName);
-        Assert.DoesNotContain("Jake", decision.ReplyText, StringComparison.Ordinal);
-        Assert.DoesNotContain("Sam", decision.ReplyText, StringComparison.Ordinal);
-        Assert.Contains("I am glad to see you", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_TriggerInTheMorning_UsesGoodMorningProactiveTone()
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = string.Empty,
-            NormalizedTranscript = string.Empty,
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-morning",
-                ["loopId"] = "loop-morning",
-                ["messageType"] = "TRIGGER",
-                ["triggerSource"] = "PRESENCE",
-                ["context"] =
-                    """{"runtime":{"location":{"iso":"2026-05-21T09:00:00-05:00"},"perception":{"speaker":"person-9","peoplePresent":[{"id":"person-9"}]},"loop":{"users":[{"id":"person-9","firstName":"jake"}]}}}"""
-            },
-            DeviceId = "device-morning"
-        });
-
-        Assert.Equal("proactive_greeting", decision.IntentName);
-        Assert.Contains("Good morning Jake.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("welcome back", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_TriggerWithRecentGreetingHistory_UsesWelcomeBackTone()
-    {
-        var cloudStateStore = new InMemoryCloudStateStore();
-        cloudStateStore.UpsertGreetingPresence(new GreetingPresenceRecord
-        {
-            LoopId = "loop-return",
-            PersonId = "person-11",
-            SpeakerId = "person-11",
-            PreferredName = "Jake",
-            LastSeenUtc = DateTimeOffset.UtcNow.AddHours(-1),
-            LastGreetedUtc = DateTimeOffset.UtcNow.AddHours(-1),
-            LastGreetingRoute = "ProactiveGreeting",
-            LastGreetingIntent = "proactive_greeting"
-        });
-        var service = CreateService(cloudStateStore: cloudStateStore);
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = string.Empty,
-            NormalizedTranscript = string.Empty,
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-return",
-                ["loopId"] = "loop-return",
-                ["messageType"] = "TRIGGER",
-                ["triggerSource"] = "PRESENCE",
-                ["context"] =
-                    """{"runtime":{"location":{"iso":"2026-05-21T15:00:00-05:00"},"perception":{"speaker":"person-11","peoplePresent":[{"id":"person-11"}]},"loop":{"users":[{"id":"person-11","firstName":"jake"}]}}}"""
-            },
-            DeviceId = "device-return"
-        });
-
-        Assert.Equal("proactive_greeting", decision.IntentName);
-        Assert.Contains("Welcome back Jake.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("again", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_TriggerOnBirthday_BuildsBirthdayGreeting()
-    {
-        var memoryStore = new InMemoryPersonalMemoryStore();
-        memoryStore.SetBirthday(new PersonalMemoryTenantScope("acct-bday", "loop-bday", "device-bday", "person-7"),
-            "March 14");
-        var cloudStateStore = new InMemoryCloudStateStore();
-        var service = CreateService(memoryStore, cloudStateStore);
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = string.Empty,
-            NormalizedTranscript = string.Empty,
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-bday",
-                ["loopId"] = "loop-bday",
-                ["messageType"] = "TRIGGER",
-                ["triggerSource"] = "PRESENCE",
-                ["context"] =
-                    """{"runtime":{"location":{"iso":"2026-03-14T09:00:00-05:00"},"perception":{"speaker":"person-7","peoplePresent":[{"id":"person-7"}]},"loop":{"users":[{"id":"person-7","firstName":"jake"}]}}}"""
-            },
-            DeviceId = "device-bday"
-        });
-
-        Assert.Equal("proactive_birthday_greeting", decision.IntentName);
-        Assert.Contains("Happy birthday", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Jake", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("ProactiveBirthdayGreeting", decision.ContextUpdates![GreetingRouteKey]);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_TriggerOnHoliday_BuildsHolidayGreeting()
-    {
-        var cloudStateStore = new InMemoryCloudStateStore();
-        cloudStateStore.UpsertHoliday(new HolidayRecord
-        {
-            LoopId = "loop-holiday",
-            Name = "Christmas",
-            Category = "holiday",
-            Date = new DateOnly(2026, 12, 25),
-            IsEnabled = true,
-            Source = "manual",
-            CountryCode = "US"
-        });
-        var service = CreateService(cloudStateStore: cloudStateStore);
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = string.Empty,
-            NormalizedTranscript = string.Empty,
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-holiday",
-                ["loopId"] = "loop-holiday",
-                ["messageType"] = "TRIGGER",
-                ["triggerSource"] = "PRESENCE",
-                ["context"] =
-                    """{"runtime":{"location":{"iso":"2026-12-25T09:00:00-05:00"},"perception":{"speaker":"person-8","peoplePresent":[{"id":"person-8"}]},"loop":{"users":[{"id":"person-8","firstName":"jake"}]}}}"""
-            }
-        });
-
-        Assert.Equal("proactive_holiday_greeting", decision.IntentName);
-        Assert.Contains("Happy holidays", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("ProactiveHolidayGreeting", decision.ContextUpdates![GreetingRouteKey]);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_TriggerUsesHolidayGreetingOnlyOnMatchingFixedDate()
-    {
-        var cloudStateStore = new InMemoryCloudStateStore();
-        cloudStateStore.UpsertHoliday(new HolidayRecord
-        {
-            LoopId = "loop-fixed-holiday",
-            Name = "Test Holiday",
-            Category = "holiday",
-            Date = new DateOnly(2026, 8, 13),
-            IsEnabled = true,
-            Source = "manual",
-            CountryCode = "US"
-        });
-        var service = CreateService(cloudStateStore: cloudStateStore);
-
-        var ordinaryDecision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = string.Empty,
-            NormalizedTranscript = string.Empty,
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-fixed-holiday",
-                ["loopId"] = "loop-fixed-holiday",
-                ["messageType"] = "TRIGGER",
-                ["triggerSource"] = "PRESENCE",
-                ["context"] =
-                    """{"runtime":{"location":{"iso":"2026-08-12T09:00:00-05:00"},"perception":{"speaker":"person-8","peoplePresent":[{"id":"person-8"}]},"loop":{"users":[{"id":"person-8","firstName":"jake"}]}}}"""
-            }
-        });
-
-        var holidayDecision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = string.Empty,
-            NormalizedTranscript = string.Empty,
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-fixed-holiday",
-                ["loopId"] = "loop-fixed-holiday",
-                ["messageType"] = "TRIGGER",
-                ["triggerSource"] = "PRESENCE",
-                ["context"] =
-                    """{"runtime":{"location":{"iso":"2026-08-13T09:00:00-05:00"},"perception":{"speaker":"person-9","peoplePresent":[{"id":"person-9"}]},"loop":{"users":[{"id":"person-9","firstName":"sam"}]}}}"""
-            }
-        });
-
-        Assert.Equal("proactive_greeting", ordinaryDecision.IntentName);
-        Assert.Equal("ProactiveGreeting", ordinaryDecision.ContextUpdates![GreetingRouteKey]);
-        Assert.Equal("proactive_holiday_greeting", holidayDecision.IntentName);
-        Assert.Equal("ProactiveHolidayGreeting", holidayDecision.ContextUpdates![GreetingRouteKey]);
     }
 
     [Fact]
@@ -1772,8 +1517,6 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Theory]
-    [InlineData("i'm home", "welcome_back", "it's nice to be here")]
-    [InlineData("i'm back", "welcome_back", "it's nice to be here")]
     [InlineData("what are you thinking", "robot_what_are_you_thinking", "thinking about how fun, yet scary")]
     [InlineData("what have you been doing", "robot_what_have_you_been_doing", "mostly roboting")]
     [InlineData("what did you do", "robot_what_did_you_do", "robot stuff")]

@@ -288,7 +288,7 @@ public sealed partial class JiboInteractionService(
         "WY"
     };
 
-    private static readonly TimeSpan ProactiveGreetingCooldown = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan ProactiveGreetingCooldown = TimeSpan.FromHours(2);
 
     private static readonly (string Keyword, string Category)[] NewsCategoryKeywordMap =
     [

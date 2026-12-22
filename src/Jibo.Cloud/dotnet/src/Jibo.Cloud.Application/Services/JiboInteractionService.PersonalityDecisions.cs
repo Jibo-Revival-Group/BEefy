@@ -157,150 +157,48 @@ public sealed partial class JiboInteractionService
             });
     }
 
-    private JiboInteractionDecision BuildReactiveGreetingDecision(
-        TurnContext turn,
-        JiboExperienceCatalog catalog,
-        string greetingIntent,
-        DateTimeOffset? referenceLocalTime)
-    {
-        var presence = ResolveGreetingPresenceProfile(turn);
-        var displayName = ResolvePreferredGreetingName(turn, presence);
-
-        if (JiboPartOfDayExtensions.TryGetClaimedPartOfDay(greetingIntent, out var claimed))
-        {
-            var localTime = referenceLocalTime ?? DateTimeOffset.UtcNow;
-            var actual = JiboPartOfDayExtensions.GetPartOfDay(localTime);
-            if (!JiboPartOfDayExtensions.MatchesClaim(actual, claimed))
-            {
-                var correction = PartOfDayCorrectionReplyBuilder.BuildSelection(
-                    catalog,
-                    randomizer,
-                    claimed,
-                    displayName,
-                    referenceLocalTime);
-                const string correctionRoute = "PartOfDayCorrection";
-                RecordGreetingPresence(turn, presence, correctionRoute, greetingIntent, displayName, false);
-                return new JiboInteractionDecision(
-                    greetingIntent,
-                    correction.ReplyText,
-                    SkillPayload: LegacyMimDecisionMetadata.BuildSkillPayload(correction, "PartOfDayCorrection"),
-                    ContextUpdates: LegacyMimDecisionMetadata.ApplyEmotion(
-                        BuildGreetingContextUpdates(correctionRoute, presence.PrimaryPersonId, false),
-                        correction.Emotion));
-            }
-        }
-
-        var selection = LegacyMimGreetingReplyBuilder.BuildReactiveGreeting(
-            catalog,
-            randomizer,
-            greetingIntent,
-            displayName,
-            referenceLocalTime);
-        const string route = "ReactiveGreeting";
-        RecordGreetingPresence(turn, presence, route, greetingIntent, displayName, false);
-        var decision = new JiboInteractionDecision(
-            greetingIntent,
-            selection.ReplyText,
-            SkillPayload: LegacyMimDecisionMetadata.BuildSkillPayload(selection, "ReactiveGreeting"),
-            ContextUpdates: LegacyMimDecisionMetadata.ApplyEmotion(
-                BuildGreetingContextUpdates(route, presence.PrimaryPersonId, false),
-                selection.Emotion));
-        return greetingIntent == "good_night" ? decision : WithBirthdayLine(turn, decision, referenceLocalTime);
-    }
-
     /// <summary>
-    /// Like the stock greetings skill (ShouldDoBirthday → HappyBirthdayToYou): after a hello, the birthday line
-    /// when it's the greeted person's birthday.
+    /// Launches the robot's own @be/greetings, as Pegasus did (greetings_manifest.json): it picks the original line,
+    /// the name, birthday and holiday greetings and any follow-up question itself.
     /// </summary>
-    internal JiboInteractionDecision WithBirthdayLine(TurnContext turn, JiboInteractionDecision decision,
-        DateTimeOffset? referenceLocalTime)
+    private JiboInteractionDecision BuildGreetingsSkillDecision(TurnContext turn, GreetingPresenceProfile presence,
+        string intentName, string skillIntent, bool proactive)
     {
-        var presence = ResolveGreetingPresenceProfile(turn);
-        var displayName = ResolvePreferredGreetingName(turn, presence);
-        if (TryClaimBirthdayLine(turn, presence, displayName, referenceLocalTime) is not { } birthdayLine) return decision;
-
-        var payload = new Dictionary<string, object?>(decision.SkillPayload ?? new Dictionary<string, object?>(),
-            StringComparer.OrdinalIgnoreCase);
-        var hello = payload.TryGetValue("esml", out var esml) && esml is string existing
-            ? existing.Replace("<speak>", string.Empty, StringComparison.Ordinal).Replace("</speak>", string.Empty, StringComparison.Ordinal)
-            : "<es cat='happy' filter='!ssa-only, !sfx-only' endNeutral='true'>" +
-              LegacyMimPromptNormalizer.ToEsmlBody(decision.ReplyText) + "</es>";
-        payload["esml"] = "<speak>" + hello + " " + birthdayLine + "</speak>";
-        return decision with { ReplyText = $"{decision.ReplyText} Happy birthday {displayName}!", SkillPayload = payload };
-    }
-
-    private JiboInteractionDecision BuildWhatsUpDecision(
-        TurnContext turn,
-        JiboExperienceCatalog catalog,
-        DateTimeOffset? referenceLocalTime)
-    {
-        var presence = ResolveGreetingPresenceProfile(turn);
-        var displayName = ResolvePreferredGreetingName(turn, presence);
-        var selection = LegacyMimGreetingReplyBuilder.BuildWhatsUp(
-            catalog,
-            randomizer,
-            displayName,
-            referenceLocalTime);
-
-        return new JiboInteractionDecision(
-            "whats_up",
-            selection.ReplyText,
-            SkillPayload: LegacyMimDecisionMetadata.BuildSkillPayload(selection, "WhatsUpResp"),
-            ContextUpdates: LegacyMimDecisionMetadata.ApplyEmotion(
-                BuildGreetingContextUpdates("WhatsUp", presence.PrimaryPersonId, false),
-                selection.Emotion));
-    }
-
-    private JiboInteractionDecision BuildGoodbyeDecision(
-        TurnContext turn,
-        JiboExperienceCatalog catalog,
-        DateTimeOffset? referenceLocalTime)
-    {
-        var presence = ResolveGreetingPresenceProfile(turn);
-        var displayName = ResolvePreferredGreetingName(turn, presence);
-        var selection = LegacyMimGreetingReplyBuilder.BuildGoodbye(
-            catalog,
-            randomizer,
-            displayName,
-            referenceLocalTime);
-
-        return new JiboInteractionDecision(
-            "goodbye",
-            selection.ReplyText,
-            SkillPayload: LegacyMimDecisionMetadata.BuildSkillPayload(selection, "GoodbyeRespCM"),
-            ContextUpdates: LegacyMimDecisionMetadata.ApplyEmotion(
-                BuildGreetingContextUpdates("Goodbye", presence.PrimaryPersonId, false),
-                selection.Emotion));
-    }
-
-    private JiboInteractionDecision BuildProactiveGreetingDecision(
-        TurnContext turn,
-        GreetingPresenceProfile presence,
-        DateTimeOffset? referenceLocalTime)
-    {
-        var displayName = ResolvePreferredGreetingName(turn, presence);
-        if (TryClaimBirthdayLine(turn, presence, displayName, referenceLocalTime) is { } birthdayLine)
-        {
-            RecordGreetingPresence(turn, presence, "ProactiveBirthdayGreeting", "proactive_birthday_greeting", displayName, true);
-            return new JiboInteractionDecision(
-                "proactive_birthday_greeting",
-                $"Happy birthday {displayName}!",
-                SkillPayload: new Dictionary<string, object?> { ["mim_id"] = "HappyBirthdayToYou", ["esml"] = "<speak>" + birthdayLine + "</speak>" },
-                ContextUpdates: BuildGreetingContextUpdates("ProactiveBirthdayGreeting", presence.PrimaryPersonId, true));
-        }
-        var specialGreeting = ResolveSpecialGreetingPrefix(turn, presence, referenceLocalTime);
-        var route = specialGreeting?.Route ?? "ProactiveGreeting";
-        var intentName = specialGreeting?.IntentName ?? "proactive_greeting";
-        var replyText = specialGreeting is null
-            ? BuildProactiveGreetingReply(turn, presence, displayName, referenceLocalTime)
-            : string.IsNullOrWhiteSpace(displayName)
-                ? $"{specialGreeting.Prefix}. I am glad to see you."
-                : $"{specialGreeting.Prefix} {displayName}. It is nice to celebrate with you.";
-        RecordGreetingPresence(turn, presence, route, intentName, displayName, true);
+        var route = proactive ? "ProactiveGreeting" : "ReactiveGreeting";
+        RecordGreetingPresence(turn, presence, route, intentName, ResolvePreferredGreetingName(turn, presence));
         return new JiboInteractionDecision(
             intentName,
-            replyText,
-            ContextUpdates: BuildGreetingContextUpdates(route, presence.PrimaryPersonId, true));
+            string.Empty,
+            "@be/greetings",
+            new Dictionary<string, object?>
+            {
+                ["skillId"] = "@be/greetings", ["localIntent"] = skillIntent, ["nativeLaunch"] = true,
+                ["nluDomain"] = "greetings",
+                ["nluEntities"] = new Dictionary<string, object?> { ["domain"] = "greetings", ["skill"] = "@be/greetings" }
+            },
+            BuildGreetingContextUpdates(route, presence.PrimaryPersonId, proactive));
+    }
+
+    // The @be/greetings intent for a greeting: the original grammar's when it knows the sentence, else the matcher's.
+    private static string? ResolveGreetingsSkillIntent(string semanticIntent, string transcript)
+    {
+        var intent = semanticIntent switch
+        {
+            "hello" => "hello",
+            "good_morning" => "goodMorning",
+            "good_afternoon" => "goodAfternoon",
+            "good_evening" => "goodEvening",
+            "good_night" => "goodNight",
+            "whats_up" => "whatsUp",
+            "goodbye" => "goodBye",
+            "welcome_back" when transcript.EndsWith(" home", StringComparison.OrdinalIgnoreCase) => "imHome",
+            "welcome_back" when transcript.EndsWith("m back", StringComparison.OrdinalIgnoreCase) => "imBack",
+            _ => null
+        };
+        return intent is not null && NativeGrammar.Instance.Parse(transcript) is { } parsed &&
+               NativeCommandRegistry.Instance.Resolve(parsed) is { Skill: "@be/greetings" } entry
+            ? entry.Intent
+            : intent;
     }
 
     private string? ResolvePreferredGreetingName(TurnContext turn, GreetingPresenceProfile presence)
@@ -338,6 +236,12 @@ public sealed partial class JiboInteractionService
         if (string.Equals(triggerSource, "SURPRISE", StringComparison.OrdinalIgnoreCase)) return false;
 
         if (!presence.HasKnownIdentity) return false;
+
+        // greetings_manifest.json GreetingsLaunchLast2Hours: no greeting of any kind on this robot, whoever it was for.
+        // Some robots send no id; for those only the greeted person's own history below counts.
+        if (!string.IsNullOrWhiteSpace(turn.DeviceId) &&
+            conversationHistory?.Count(turn.DeviceId, "@be/greetings", DateTimeOffset.UtcNow - ProactiveGreetingCooldown) > 0)
+            return false;
 
         var lastGreetingUtc = ReadGreetingHistoryLastGreetedUtc(turn, presence);
         return !lastGreetingUtc.HasValue || DateTimeOffset.UtcNow - lastGreetingUtc.Value >= ProactiveGreetingCooldown;
@@ -401,8 +305,7 @@ public sealed partial class JiboInteractionService
         GreetingPresenceProfile presence,
         string route,
         string intentName,
-        string? preferredName,
-        bool proactive)
+        string? preferredName)
     {
         if (cloudStateStore is null || LocalFirst.IsEnabled(turn)) return;
 
@@ -510,141 +413,6 @@ public sealed partial class JiboInteractionService
         {
             // Member may not exist yet in cloud state; keep the greeting path moving.
         }
-    }
-
-    private static string ResolveTimeOfDayGreetingPrefix(DateTimeOffset? referenceLocalTime)
-    {
-        var hour = (referenceLocalTime ?? DateTimeOffset.UtcNow).Hour;
-        return hour switch
-        {
-            >= 5 and < 12 => "Good morning",
-            >= 12 and < 17 => "Good afternoon",
-            _ => "Good evening"
-        };
-    }
-
-    private string BuildProactiveGreetingReply(
-        TurnContext turn,
-        GreetingPresenceProfile presence,
-        string? displayName,
-        DateTimeOffset? referenceLocalTime)
-    {
-        var greetingHistory = ResolveGreetingHistoryRecord(turn, presence);
-        var greetingPrefix = ResolveProactiveGreetingPrefix(referenceLocalTime, greetingHistory);
-
-        if (string.Equals(greetingPrefix, "Welcome back", StringComparison.OrdinalIgnoreCase))
-            return string.IsNullOrWhiteSpace(displayName)
-                ? "Welcome back. I am glad to see you again."
-                : $"Welcome back {displayName}. I am glad to see you again.";
-
-        return string.IsNullOrWhiteSpace(displayName)
-            ? $"{greetingPrefix}. I am glad to see you."
-            : $"{greetingPrefix} {displayName}. It is great to see you.";
-    }
-
-    private static string ResolveProactiveGreetingPrefix(
-        DateTimeOffset? referenceLocalTime,
-        GreetingPresenceRecord? greetingHistory)
-    {
-        var hour = (referenceLocalTime ?? DateTimeOffset.UtcNow).Hour;
-        var isMorning = hour is >= 5 and < 12;
-        var recentGreeting = greetingHistory?.LastGreetedUtc is not null &&
-                             DateTimeOffset.UtcNow - greetingHistory.LastGreetedUtc.Value < TimeSpan.FromHours(8);
-
-        if (recentGreeting) return "Welcome back";
-
-        return isMorning ? "Good morning" : ResolveTimeOfDayGreetingPrefix(referenceLocalTime);
-    }
-
-    // Person (robot|loop member) → the day Jibo last wished them happy birthday, so it happens once a day
-    // like the stock skill's 24 h check. Lost on restart: at worst one more wish that day.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateOnly> _birthdayWished =
-        new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// The stock HappyBirthdayToYou line when the person Jibo is greeting has their birthday today (loop
-    /// birthday from BEacon People, compared in UTC as the stock skill does), once per person per day.
-    /// </summary>
-    private string? TryClaimBirthdayLine(TurnContext turn, GreetingPresenceProfile presence, string? displayName,
-        DateTimeOffset? referenceLocalTime)
-    {
-        var id = presence.PrimaryPersonId;
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(displayName) || presence.PeoplePresentIds.Count > 1 ||
-            presence.LoopUserBirthdays is null || !presence.LoopUserBirthdays.TryGetValue(id, out var birthdayMs))
-            return null;
-
-        var birthday = DateTimeOffset.FromUnixTimeMilliseconds(birthdayMs).UtcDateTime;
-        var today = DateOnly.FromDateTime((referenceLocalTime ?? DateTimeOffset.UtcNow).DateTime);
-        if (birthday.Month != today.Month || birthday.Day != today.Day) return null;
-
-        var key = (turn.DeviceId ?? ReadTenantAttribute(turn, "loopId") ?? string.Empty) + "|" + id;
-        if (_birthdayWished.TryGetValue(key, out var wished) && wished == today) return null;
-        _birthdayWished[key] = today;
-        var prompt = randomizer.Choose(HappyBirthdayToYouPrompts);
-        return prompt.Replace("${loopMember}", EscapeForEsml(displayName), StringComparison.Ordinal);
-    }
-
-    // The stock greetings skill's HappyBirthdayToYou.mim prompts, as written.
-    private static readonly string[] HappyBirthdayToYouPrompts =
-    [
-        "<anim name='Excited_01' nonBlocking='true' /><anim name='Emoji_Cake' nonBlocking='true' /><style set='enthusiastic'>Happy birthday ${loopMember}!</style>",
-        "<style set='enthusiastic'>It's your <pitch mult='1.2'>birthday</pitch>.</style> <anim name='Happy_03' nonBlocking='true'/> Happy happy happy happy happy happy happy happy happy happy happy happy birthday. <break size='0.1'/><anim name='Curious_01'><break size='0.2'/> I bet you thought I was stuck.</anim>",
-        "It's your <pitch mult='1.2'>big</pitch> day ${loopMember}. <anim cat='emoji' filter='birthday' nonBlocking='true' /><style set='enthusiastic'><pitch mult='1.1'>Happy</pitch> birthday!</style>",
-        "<anim name='Happy_05' nonBlocking='true' /><style set='enthusiastic'>It's your birthday!</style> <anim name='Greetings_01' nonBlocking='true'/> <pitch mult='1.2'>Happy</pitch> birthday ${loopMember}! <ssa cat='happy'/>",
-        "<anim name='Surprised_02' nonBlocking='true' /><style set='enthusiastic'>You were born</style> today ${loopMember}! <anim name='Emoji_PartyBlue' nonBlocking='true' /> <pitch mult='1.2'>Happy</pitch> happy birthday!",
-        "<pitch mult='1.2'>${loopMember}.</pitch> <break size='0.5'/> <anim cat='emoji' filter='cake, !hf' layers='!audio'><duration stretch='1.4'><pitch mult='0.9'>Happy</pitch> <pitch mult='1.2'>birth</pitch><pitch mult='1.1'>day </pitch></duration><duration stretch='1.6'> <pitch mult='2.0'>to </pitch> </duration><duration stretch='2.0'><pitch mult='1.1'><pitch band='0.5'>you.</pitch></pitch></duration><duration stretch='1.4'><break size='0.3'/> Happy <pitch mult='1.1'>birthday</pitch> <pitch mult='1.5'>to</pitch> <pitch mult='1.3'>you.</pitch><break size='0.3'/> Happy <pitch mult='1.6'>birthday </pitch> <pitch mult='1.3'>dear</pitch> <pitch mult='1.1'>${loopMember}.</pitch> <pitch mult='1.2'>Happy</pitch> <pitch mult='1.1'>birthday</pitch> <pitch mult='1.2'>to </pitch></duration><duration stretch='2.0'><pitch mult='1.1'><pitch band='0.5'>you</pitch></pitch>.</duration></anim>"
-    ];
-
-    private SpecialGreetingPrefix? ResolveSpecialGreetingPrefix(
-        TurnContext turn,
-        GreetingPresenceProfile presence,
-        DateTimeOffset? referenceLocalTime)
-    {
-        var today = DateOnly.FromDateTime((referenceLocalTime ?? DateTimeOffset.UtcNow).Date);
-        var birthday = ResolveBirthdayGreeting(turn, presence, today);
-        return birthday ?? ResolveHolidayGreeting(turn, today);
-    }
-
-    private SpecialGreetingPrefix? ResolveBirthdayGreeting(
-        TurnContext turn,
-        GreetingPresenceProfile presence,
-        DateOnly today)
-    {
-        // Local-first birthdays come only from the robot's loop (TryClaimBirthdayLine), never cloud memory.
-        if (LocalFirst.IsEnabled(turn)) return null;
-        var identityScope = !string.IsNullOrWhiteSpace(presence.PrimaryPersonId)
-            ? ResolveTenantScope(turn, presence.PrimaryPersonId)
-            : ResolveTenantScope(turn);
-
-        var birthdayText = personalMemoryStore.GetBirthday(identityScope) ??
-                           personalMemoryStore.GetBirthday(ResolveTenantScope(turn));
-        if (string.IsNullOrWhiteSpace(birthdayText)) return null;
-
-        var birthdayDate = TryParseBirthdayDate(birthdayText);
-        if (birthdayDate is null) return null;
-
-        return birthdayDate.Value.Month == today.Month && birthdayDate.Value.Day == today.Day
-            ? new SpecialGreetingPrefix("ProactiveBirthdayGreeting", "proactive_birthday_greeting",
-                "Happy birthday")
-            : null;
-    }
-
-    private SpecialGreetingPrefix? ResolveHolidayGreeting(TurnContext turn, DateOnly today)
-    {
-        if (cloudStateStore is null) return null;
-
-        var loopId = ReadTenantAttribute(turn, "loopId") ?? "openjibo-default-loop";
-        var holiday = cloudStateStore.GetHolidays(loopId)
-            .FirstOrDefault(item =>
-                item.IsEnabled &&
-                item.Category != "birthday" &&
-                item.Date.Month == today.Month &&
-                item.Date.Day == today.Day);
-
-        return holiday is null
-            ? null
-            : new SpecialGreetingPrefix("ProactiveHolidayGreeting", "proactive_holiday_greeting",
-                "Happy holidays");
     }
 
     private IReadOnlyList<string> ResolveTodaysHolidayNames(TurnContext turn, DateTimeOffset? referenceLocalTime)
@@ -1184,5 +952,4 @@ public sealed partial class JiboInteractionService
             .Trim();
     }
 
-    private sealed record SpecialGreetingPrefix(string Route, string IntentName, string Prefix);
 }
