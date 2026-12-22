@@ -367,8 +367,7 @@ Current release theme:
   - structured and spoken guesses complete correctly
   - line-number guesses use hint order
   - close hint matching handles near misses
-  - `right_word` cleanup can no-input close and redirect to `@be/idle`
-  - late same-turn audio is ignored during cleanup
+  - the `right_word` and `fun_fact` listens belong to the skill: silence is a plain no-input, never a redirect to `@be/idle` (it cut off the closing joke)
 - Follow-up:
   - keep this in regression coverage because it shares turn-state machinery with gallery and alarm flows
 

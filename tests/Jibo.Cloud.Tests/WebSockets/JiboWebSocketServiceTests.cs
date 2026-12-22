@@ -270,6 +270,32 @@ public sealed class JiboWebSocketServiceTests
         Assert.Equal("no-input", session.LastListenType);
     }
 
+    // jetstream takes a reply naming a globals/ rule as a global turn and ends the skill's own listen as INTERRUPTED.
+    [Theory]
+    [InlineData("word-of-the-day/right_word")]
+    [InlineData("word-of-the-day/fun_fact")]
+    [InlineData("greetings/proactive_general_question")]
+    public async Task IdleWatchdog_SilentSkillListen_AnswersOnlyTheSkillsRule(string rule)
+    {
+        var envelope = new WebSocketMessageEnvelope
+        {
+            ConnectionId = "connection-silent-" + rule, HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen",
+            Token = "hub-silent-" + rule,
+            Text = $$$"""{"type":"LISTEN","transID":"trans-silent-skill","data":{"rules":["{{{rule}}}","globals/gui_nav","globals/global_commands_launch"]}}"""
+        };
+        Assert.Empty(await _service.HandleMessageAsync(envelope));
+        var session = _store.FindSessionByToken(envelope.Token!)!;
+        session.TurnState.ListenOpenedUtc = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(10);
+
+        var replies = await _service.HandleIdleAsync(session, envelope);
+
+        Assert.Equal(["LISTEN", "EOS"], replies.Select(ReadReplyType));
+        using var listen = JsonDocument.Parse(replies[0].Text!);
+        var data = listen.RootElement.GetProperty("data");
+        Assert.Equal("SOS_TIMEOUT", data.GetProperty("asr").GetProperty("annotation").GetString());
+        Assert.Equal(rule, Assert.Single(data.GetProperty("nlu").GetProperty("rules").EnumerateArray()).GetString());
+    }
+
     [Fact]
     public async Task Listen_CloudVersion_DoesNotOpenFollowUpAndClosesLateTailListen()
     {
@@ -5887,73 +5913,27 @@ public sealed class JiboWebSocketServiceTests
         Assert.Empty(lateReplies);
     }
 
-    [Fact]
-    public async Task EmptyClientAsr_AfterRightWord_InInfiniteWordOfTheDay_DoesNotRedirectToIdle()
+    // The closing joke comes after these listens: silence and a reaction both go back to the skill, which exits itself.
+    [Theory]
+    [InlineData("word-of-the-day/right_word", "")]
+    [InlineData("word-of-the-day/right_word", "wow")]
+    [InlineData("word-of-the-day/fun_fact", "")]
+    [InlineData("word-of-the-day/fun_fact", "ha ha")]
+    public async Task WordOfTheDayOptionalListen_IsAnsweredWithoutClosingTheSkill(string rule, string heard)
     {
+        var token = $"hub-wod-{rule}-{heard}";
         Task<IReadOnlyList<WebSocketReply>> Send(string text) => _service.HandleMessageAsync(new WebSocketMessageEnvelope
         {
-            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Token = "hub-iwod-right-word-token", Text = text
-        });
-        // An earlier socket from the same robot reported the open skill.
-        await Send("""{"type":"CONTEXT","transID":"trans-iwod-0","data":{"skill":{"id":"@be/infinite-word-of-the-day"}}}""");
-        _store.CloseSession(_store.FindSessionByToken("hub-iwod-right-word-token")!.SessionId);
-
-        await Send("""{"type":"LISTEN","transID":"trans-iwod-right-word","data":{"rules":["word-of-the-day/right_word","globals/gui_nav","globals/mim_repeat","globals/global_commands_launch"]}}""");
-        var replies = await Send("""{"type":"CLIENT_ASR","transID":"trans-iwod-right-word","data":{}}""");
-
-        Assert.DoesNotContain("SKILL_REDIRECT", replies.Select(ReadReplyType));
-    }
-
-    [Fact]
-    public async Task EmptyClientAsr_AfterRightWord_OnceInfiniteWordOfTheDayClosed_RedirectsToIdleAgain()
-    {
-        Task<IReadOnlyList<WebSocketReply>> Send(string text) => _service.HandleMessageAsync(new WebSocketMessageEnvelope
-        {
-            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Token = "hub-iwod-closed-token", Text = text
-        });
-        await Send("""{"type":"CONTEXT","transID":"trans-iwodc-0","data":{"skill":{"id":"@be/infinite-word-of-the-day"}}}""");
-        await Send("""{"type":"CONTEXT","transID":"trans-iwodc-1","data":{"skill":{"id":null}}}""");
-        _store.CloseSession(_store.FindSessionByToken("hub-iwod-closed-token")!.SessionId);
-
-        await Send("""{"type":"LISTEN","transID":"trans-iwodc-right-word","data":{"rules":["word-of-the-day/right_word","globals/gui_nav"]}}""");
-        var replies = await Send("""{"type":"CLIENT_ASR","transID":"trans-iwodc-right-word","data":{}}""");
-
-        Assert.Contains("SKILL_REDIRECT", replies.Select(ReadReplyType));
-    }
-
-    [Fact]
-    public async Task EmptyClientAsr_AfterWordOfDayRightWordListen_IsIgnored()
-    {
-        await _service.HandleMessageAsync(new WebSocketMessageEnvelope
-        {
-            HostName = "neo-hub.jibo.com",
-            Path = "/listen",
-            Kind = "neo-hub-listen",
-            Token = "hub-wod-right-word-token",
-            Text =
-                """{"type":"LISTEN","transID":"trans-wod-right-word","data":{"rules":["word-of-the-day/right_word","globals/gui_nav","globals/mim_repeat","globals/global_commands_launch"]}}"""
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Token = token, Text = text
         });
 
-        var replies = await _service.HandleMessageAsync(new WebSocketMessageEnvelope
-        {
-            HostName = "neo-hub.jibo.com",
-            Path = "/listen",
-            Kind = "neo-hub-listen",
-            Token = "hub-wod-right-word-token",
-            Text = """{"type":"CLIENT_ASR","transID":"trans-wod-right-word","data":{}}"""
-        });
+        // Jibo is still listening: nothing may be answered yet.
+        Assert.Empty(await Send($$$"""{"type":"LISTEN","transID":"trans-wod-optional","data":{"rules":["{{{rule}}}","globals/gui_nav","globals/mim_repeat","globals/global_commands_launch"]}}"""));
+        var replies = await Send($$$"""{"type":"CLIENT_ASR","transID":"trans-wod-optional","data":{"text":"{{{heard}}}"}}""");
 
-        Assert.Equal(3, replies.Count);
-        Assert.Equal("LISTEN", ReadReplyType(replies[0]));
-        Assert.Equal("EOS", ReadReplyType(replies[1]));
-        Assert.Equal("SKILL_REDIRECT", ReadReplyType(replies[2]));
-
-        using var listenPayload = JsonDocument.Parse(replies[0].Text!);
-        Assert.False(listenPayload.RootElement.GetProperty("data").TryGetProperty("match", out _));
-
-        using var redirectPayload = JsonDocument.Parse(replies[2].Text!);
-        Assert.Equal("@be/idle",
-            redirectPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skillID").GetString());
+        Assert.Equal(["LISTEN", "EOS"], replies.Select(ReadReplyType));
+        using var listen = JsonDocument.Parse(replies[0].Text!);
+        Assert.Equal(heard, listen.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
     }
 
     [Fact]
@@ -6018,56 +5998,6 @@ public sealed class JiboWebSocketServiceTests
         Assert.Equal(0, session.TurnState.BufferedAudioChunkCount);
         Assert.Equal(0, session.TurnState.HotphraseEmptyTurnCount);
         Assert.True(session.TurnState.ListenOpenedUtc > DateTimeOffset.UtcNow - TimeSpan.FromSeconds(3));
-    }
-
-    [Fact]
-    public async Task BinaryAudio_AfterWordOfDayRightWordListen_IsIgnoredDuringCleanupWindow()
-    {
-        await _service.HandleMessageAsync(new WebSocketMessageEnvelope
-        {
-            HostName = "neo-hub.jibo.com",
-            Path = "/listen",
-            Kind = "neo-hub-listen",
-            Token = "hub-wod-right-word-audio-token",
-            Text =
-                """{"type":"LISTEN","transID":"trans-wod-right-word-audio","data":{"rules":["word-of-the-day/right_word","globals/gui_nav","globals/mim_repeat","globals/global_commands_launch"]}}"""
-        });
-
-        var replies = await _service.HandleMessageAsync(new WebSocketMessageEnvelope
-        {
-            HostName = "neo-hub.jibo.com",
-            Path = "/listen",
-            Kind = "neo-hub-listen",
-            Token = "hub-wod-right-word-audio-token",
-            Text =
-                """{"type":"LISTEN","transID":"trans-wod-right-word-audio","data":{"rules":["word-of-the-day/right_word","globals/gui_nav","globals/mim_repeat","globals/global_commands_launch"]}}"""
-        });
-
-        Assert.Equal(3, replies.Count);
-        Assert.Equal("LISTEN", ReadReplyType(replies[0]));
-        Assert.Equal("EOS", ReadReplyType(replies[1]));
-        Assert.Equal("SKILL_REDIRECT", ReadReplyType(replies[2]));
-
-        using var listenPayload = JsonDocument.Parse(replies[0].Text!);
-        Assert.Equal(string.Empty,
-            listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
-        Assert.False(listenPayload.RootElement.GetProperty("data").TryGetProperty("match", out _));
-
-        var binaryReplies = await _service.HandleMessageAsync(new WebSocketMessageEnvelope
-        {
-            HostName = "neo-hub.jibo.com",
-            Path = "/listen",
-            Kind = "neo-hub-listen",
-            Token = "hub-wod-right-word-audio-token",
-            Binary = new byte[4096]
-        });
-
-        Assert.Empty(binaryReplies);
-
-        var session = _store.FindSessionByToken("hub-wod-right-word-audio-token");
-        Assert.NotNull(session);
-        Assert.False(session.TurnState.AwaitingTurnCompletion);
-        Assert.True(session.TurnState.IgnoreAdditionalAudioUntilUtc.HasValue);
     }
 
     [Fact]

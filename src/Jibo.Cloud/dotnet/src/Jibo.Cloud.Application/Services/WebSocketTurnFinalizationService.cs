@@ -619,30 +619,10 @@ public sealed class WebSocketTurnFinalizationService(
     private static void PersistContextSkillId(CloudSession session, string? text)
     {
         var skillId = TryReadContextSkillId(text);
-        if (string.IsNullOrWhiteSpace(skillId))
-        {
-            // A CONTEXT with no skill means the robot's skill closed; forget it.
-            if (!string.IsNullOrWhiteSpace(session.Token) && IsContextMessage(text)) RobotContextSkill.TryRemove(session.Token, out _);
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(skillId)) return;
 
         session.Metadata[SkillListenOwnership.LastContextSkillIdKey] = skillId;
-        if (!string.IsNullOrWhiteSpace(session.Token)) RobotContextSkill[session.Token] = skillId;
     }
-
-    // The robot opens a new listen socket per turn and sends CONTEXT after LISTEN:
-    // remember each robot's (token's) last reported skill so a LISTEN knows which skill is open.
-    // shortcut: in-memory, one entry per robot token; lost on restart (then the old @be/idle behaviour applies).
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> RobotContextSkill = new(StringComparer.Ordinal);
-
-    private static bool IsContextMessage(string? text) =>
-        text is not null && text.Contains("\"CONTEXT\"", StringComparison.Ordinal);
-
-    private static string? ReadOpenSkill(CloudSession session) =>
-        session.Metadata.TryGetValue(SkillListenOwnership.LastContextSkillIdKey, out var contextSkill) && contextSkill is string text &&
-        !string.IsNullOrWhiteSpace(text)
-            ? text
-            : !string.IsNullOrWhiteSpace(session.Token) && RobotContextSkill.TryGetValue(session.Token, out var remembered) ? remembered : null;
 
     private static void PersistInvokedSkillId(
         CloudSession session,
@@ -804,32 +784,6 @@ public sealed class WebSocketTurnFinalizationService(
         PersistTurnHints(session, envelope.Text);
 
         var turn = ProtocolToTurnContextMapper.MapListenMessage(envelope, session, "LISTEN");
-        if (ShouldIgnoreCompletedWordOfDayTurn(turn, session))
-        {
-            logger.LogDebug("Listen setup ignored completed word-of-day turn session={SessionId} transId={TransId}",
-                session.SessionId,
-                session.TurnState.TransId);
-            session.TurnState.AwaitingTurnCompletion = false;
-            session.TurnState.IgnoreAdditionalAudioUntilUtc =
-                DateTimeOffset.UtcNow.Add(WebSocketTurnState.DefaultLateAudioIgnoreWindow);
-            session.FollowUpExpiresUtc = null;
-            ResetBufferedAudio(session);
-            ClearListenTracking(session.TurnState);
-            UpdateGlsmPhaseMarker(session);
-            return
-            [
-                .. ResponsePlanToSocketMessagesMapper.MapNoInputAndRedirectToSkill(
-                        session.TurnState.TransId ?? session.LastTransId ?? string.Empty,
-                        session.TurnState.ListenRules,
-                        "@be/idle")
-                    .Select(map => new WebSocketReply
-                    {
-                        Text = map.Text,
-                        DelayMs = map.DelayMs
-                    })
-            ];
-        }
-
         session.TurnState.AwaitingTurnCompletion = true;
         session.TurnState.ListenOpenedUtc ??= DateTimeOffset.UtcNow;
         session.TurnState.OrphanAudioWithoutListenSinceUtc = null;
@@ -1522,11 +1476,7 @@ public sealed class WebSocketTurnFinalizationService(
                         ["turnAgeMs"] = (int)turnAge.TotalMilliseconds,
                         ["finalizeAttemptCount"] = turnState.FinalizeAttemptCount
                     }), cancellationToken);
-                var noInputReplies = ResponsePlanToSocketMessagesMapper.MapNoInput(
-                        turnState.TransId ?? session.LastTransId ?? string.Empty,
-                        turnState.ListenRules)
-                    .Select(map => new WebSocketReply { Text = map.Text, DelayMs = map.DelayMs })
-                    .ToArray();
+                var noInputReplies = BuildLocalNoInputReplies(session, turnState, null);
                 ResetBufferedAudio(session);
                 ClearListenTracking(turnState);
                 return noInputReplies;
@@ -1586,28 +1536,6 @@ public sealed class WebSocketTurnFinalizationService(
                     }),
                     cancellationToken);
                 finalizedTurn = WithSyntheticTranscript(finalizedTurn, "hello");
-            }
-
-            if (ShouldIgnoreCompletedWordOfDayTurn(finalizedTurn, session))
-            {
-                turnState.AwaitingTurnCompletion = false;
-                turnState.IgnoreAdditionalAudioUntilUtc =
-                    DateTimeOffset.UtcNow.Add(WebSocketTurnState.DefaultLateAudioIgnoreWindow);
-                session.FollowUpExpiresUtc = null;
-                ResetBufferedAudio(session);
-                ClearListenTracking(turnState);
-                return
-                [
-                    .. ResponsePlanToSocketMessagesMapper.MapNoInputAndRedirectToSkill(
-                            turnState.TransId ?? session.LastTransId ?? string.Empty,
-                            turnState.ListenRules,
-                            "@be/idle")
-                        .Select(map => new WebSocketReply
-                        {
-                            Text = map.Text,
-                            DelayMs = map.DelayMs
-                        })
-                ];
             }
 
             if (ShouldIgnoreLateEmptyTurn(finalizedTurn, session, messageType))
@@ -2702,11 +2630,7 @@ public sealed class WebSocketTurnFinalizationService(
         session.LastIntent = null;
         session.LastListenType = "no-input";
 
-        var replies = ResponsePlanToSocketMessagesMapper.MapNoInput(
-                turnState.TransId ?? session.LastTransId ?? string.Empty,
-                turnState.ListenRules)
-            .Select(map => new WebSocketReply { Text = map.Text, DelayMs = map.DelayMs })
-            .ToArray();
+        var replies = BuildLocalNoInputReplies(session, turnState, null);
 
         ResetBufferedAudio(session);
         ClearListenTracking(turnState);
@@ -3381,6 +3305,8 @@ public sealed class WebSocketTurnFinalizationService(
                SkillListenOwnership.ReadPrimarySkillRule(turn);
     }
 
+    // Only the skill's own rule goes back: jetstream takes a reply naming any globals/ rule as a global turn, ends the
+    // skill's listen as INTERRUPTED and the skill waits forever (Word of the Day's joke, a greeting's question).
     private static WebSocketReply[] BuildLocalNoInputReplies(
         CloudSession session,
         WebSocketTurnState turnState,
@@ -4244,17 +4170,6 @@ public sealed class WebSocketTurnFinalizationService(
         return !string.IsNullOrWhiteSpace(turnTransId) &&
                string.Equals(turnTransId, session.LastTransId, StringComparison.Ordinal) &&
                !string.IsNullOrWhiteSpace(session.LastIntent);
-    }
-
-    private static bool ShouldIgnoreCompletedWordOfDayTurn(TurnContext turn, CloudSession session)
-    {
-        if (!string.IsNullOrWhiteSpace(turn.NormalizedTranscript) ||
-            !string.IsNullOrWhiteSpace(turn.RawTranscript)) return false;
-        // Infinite Word of the Day keeps going after the right word (it asks for another), so don't send it to idle.
-        if (string.Equals(ReadOpenSkill(session), "@be/infinite-word-of-the-day", StringComparison.OrdinalIgnoreCase)) return false;
-
-        return ReadRules(turn, "listenRules")
-            .Any(static rule => string.Equals(rule, "word-of-the-day/right_word", StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool ShouldTreatBufferedHotphraseAsGreeting(
