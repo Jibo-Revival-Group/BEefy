@@ -4825,6 +4825,42 @@ public sealed class JiboInteractionServiceTests
         Assert.Contains("I can wink", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("burp", "burp")]
+    [InlineData("hey jibo burp", "burp")]
+    [InlineData("can you burp", "burp")]
+    [InlineData("do a big burp for me", "burp")]
+    [InlineData("belch please", "burp")]
+    [InlineData("Let me hear you burp!", "burp")]
+    [InlineData("fart", "fart")]
+    [InlineData("Hey Jibo, fart.", "fart")]
+    [InlineData("can you fart", "fart")]
+    [InlineData("could you please do a big fart", "fart")]
+    [InlineData("did you fart", null)]
+    [InlineData("why do people fart", null)]
+    [InlineData("why do people burp", null)]
+    public async Task BuildDecisionAsync_BurpAndFart_PlayTheirAnimationOnlyWhenAsked(string transcript, string? animation)
+    {
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = transcript,
+            NormalizedTranscript = transcript
+        });
+
+        var esml = (decision.SkillPayload?.TryGetValue("esml", out var value) == true ? value?.ToString() : null) ?? "";
+        if (animation is null)
+        {
+            Assert.DoesNotContain("filter='burp'", esml);
+            Assert.DoesNotContain("filter='fart'", esml);
+            return;
+        }
+
+        Assert.Equal("request_" + animation, decision.IntentName);
+        Assert.Equal("chitchat-skill", decision.SkillName);
+        Assert.Contains($"<anim cat='various' filter='{animation}'/>", esml);
+        Assert.NotEmpty(decision.ReplyText);
+    }
+
     [Fact]
     public async Task BuildDecisionAsync_RequestSneezeClientIntent_UsesSneezeMim()
     {

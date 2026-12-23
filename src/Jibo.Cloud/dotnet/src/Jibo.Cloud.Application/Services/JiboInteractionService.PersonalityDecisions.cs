@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Jibo.Cloud.Application.Abstractions;
 using Jibo.Cloud.Domain.Models;
 using Jibo.Runtime.Abstractions;
@@ -696,6 +697,29 @@ public sealed partial class JiboInteractionService
             : $"robot_is_{descriptor.Replace(" ", "_", StringComparison.Ordinal)}";
         return BuildScriptedPersonalityDecision(catalog, intentName);
     }
+
+    // The whole request only: "why do people burp" must not make him burp.
+    private static readonly Regex BodySoundPattern = new(
+        @"^(?:(?:hey,? )?jibo,? )?(?:(?:can|could|will|would) you |let (?:me|us) hear you )?(?:please )?(?:(?:do|make|give (?:me|us)|let out) an? (?:big |loud |little |fake )?)?(?:(?<fart>fart|pass gas)|burp|belch)(?: for (?:me|us))?(?:,? please)?[.!?]*$",
+        RegexOptions.CultureInvariant);
+
+    // The original line, then the burp. A robot without the animation yet (older BEam) skips it and says just the line.
+    private static JiboInteractionDecision BuildBurpDecision() =>
+        BuildBodySoundDecision("request_burp", "RA_JBO_Burp_AN_01", "I'm not much of a burper.<anim cat='various' filter='burp'/>", "I'm not much of a burper.");
+
+    // Jibo Inc.'s own line, switched off in the MIM with "need Fart SFX"; the stock animation has that sound (and a giggle).
+    private static JiboInteractionDecision BuildFartDecision() =>
+        BuildBodySoundDecision("request_fart", "RA_JBO_Fart_AN_03", "This is the best I can do.<anim cat='various' filter='fart'/>", "This is the best I can do.");
+
+    private static JiboInteractionDecision BuildBodySoundDecision(string intent, string promptId, string esml, string line) =>
+        new(intent, line, "chitchat-skill", new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["esml"] = $"<speak>{esml}</speak>",
+            ["mim_id"] = intent == "request_burp" ? "RA_JBO_Burp" : "RA_JBO_Fart",
+            ["mim_type"] = "announcement",
+            ["prompt_id"] = promptId,
+            ["prompt_sub_category"] = "AN"
+        });
 
     private JiboInteractionDecision BuildSneezeDecision(JiboExperienceCatalog catalog)
     {

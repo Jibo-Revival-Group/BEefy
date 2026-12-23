@@ -2720,6 +2720,12 @@ public sealed partial class JiboInteractionService
             return true;
         }
 
+        if (BodySoundPattern.Match(loweredTranscript) is { Success: true } bodySound)
+        {
+            semanticIntent = bodySound.Groups["fart"].Success ? "request_fart" : "request_burp";
+            return true;
+        }
+
         if (MatchesAny(loweredTranscript, "sneeze", "please sneeze", "jibo sneeze", "hey jibo sneeze"))
         {
             semanticIntent = "request_sneeze";

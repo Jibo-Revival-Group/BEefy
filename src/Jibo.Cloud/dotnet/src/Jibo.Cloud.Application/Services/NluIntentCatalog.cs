@@ -61,6 +61,8 @@ public static class NluIntentCatalog
             ["radio"] = "radio.",
             ["radio_genre"] = "radio genre.",
             ["repeat_last_command"] = "repeat last command.",
+            ["request_burp"] = "request burp.",
+            ["request_fart"] = "request fart.",
             ["request_sneeze"] = "request sneeze.",
             ["request_stop_ignoring_me"] = "request stop ignoring me.",
             ["request_stop_making_that_noise"] = "request stop making that noise.",

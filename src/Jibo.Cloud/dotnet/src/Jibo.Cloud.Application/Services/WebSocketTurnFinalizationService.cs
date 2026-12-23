@@ -136,6 +136,8 @@ public sealed class WebSocketTurnFinalizationService(
         "settings",
         "storage",
         "sneeze",
+        "burp",
+        "fart",
         "news",
         "radio",
         "stop",

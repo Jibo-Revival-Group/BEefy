@@ -837,6 +837,8 @@ public sealed partial class JiboInteractionService
             "robot_why_name_jibo" => BuildScriptedPersonalityDecision(catalog, "robot_why_name_jibo"),
             "robot_your_eye_is_nice" => BuildScriptedPersonalityDecision(catalog, "robot_your_eye_is_nice"),
             "request_sneeze" => BuildSneezeDecision(catalog),
+            "request_burp" => BuildBurpDecision(),
+            "request_fart" => BuildFartDecision(),
             "robot_age" => BuildRobotAgeDecision(turn, catalog, referenceLocalTime, "robot_age"),
             "robot_birthday" => BuildRobotBirthdayDecision(turn),
             "robot_how_do_you_work" => BuildOriginalMimDecision(turn, catalog, "JBO_HowDoYouWork"),

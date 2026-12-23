@@ -101,6 +101,9 @@ public sealed partial class JiboInteractionService
                 return new("template_skill", "This is a template skill", "template-skill");
             case "example-skill":
                 return new(parsed.Intent, "SLIM: 'Node1' MEMO: 'SomeThing' SLIM: 'Node2' MEMO: 'SomeThing' SLIM: 'Node3' MEMO: 'SomeThing'", "example-skill");
+            // The original grammar also takes "why do people burp" as requestBurp; that keeps the original line alone.
+            case "chitchat-skill" when (parsed.Intent is "requestBurp" or "requestFart") && BodySoundPattern.IsMatch(transcript.ToLowerInvariant()):
+                return parsed.Intent == "requestBurp" ? BuildBurpDecision() : BuildFartDecision();
             case "chitchat-skill":
                 var scripted = NativeScriptedReplies.Build(entry, parsed, turn, catalog, randomizer,
                     ResolvePreferredGreetingName(turn, ResolveGreetingPresenceProfile(turn)), TryResolveReferenceLocalTime(turn));
