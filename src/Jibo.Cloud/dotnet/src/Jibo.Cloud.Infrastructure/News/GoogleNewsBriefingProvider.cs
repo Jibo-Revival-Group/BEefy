@@ -28,14 +28,17 @@ public sealed class GoogleNewsBriefingProvider(
         @"\b(?:murder|homicide|suicide|porn|pornography|sex\s+crime|sexual\s+assault|graphic\s+violence|beheading|massacre)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    // shortcut: scrapes Google's page markup (a card's photo, then its "More - <title>" menu label);
+    // shortcut: scrapes Google's page markup (a card's photo, then its "More options - <title>" menu label);
     // upgrade to an image API if Google changes the markup and photos stop appearing.
     private static readonly Regex PhotoPattern = new(
         @"<img class=""Quavad[^""]*""[^>]*?\ssrc=""(/api/attachments/[^""]+)""",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    // Google's "Top stories" page (/topstories now lands on the home page, which has only a few of them).
+    private const string TopStoriesTopic = "CAAqJggKIiBDQkFTRWdvSUwyMHZNRFZxYUdjU0FtVnVHZ0pWVXlnQVAB";
+
     private static readonly Regex CardTitlePattern = new(
-        @"aria-label=""More - ([^""]+)""",
+        @"aria-label=""More(?: options)? - ([^""]+)""",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     // Each category's top 3 stories (with photos), so any mix of a person's topics reuses them.
@@ -157,7 +160,7 @@ public sealed class GoogleNewsBriefingProvider(
     {
         var photos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var pageUri = category == "general"
-            ? new Uri($"{options.BaseUrl.TrimEnd('/')}/topstories?{Edition}")
+            ? new Uri($"{options.BaseUrl.TrimEnd('/')}/topics/{TopStoriesTopic}?{Edition}")
             : new Uri(feedUri.GetLeftPart(UriPartial.Path).Replace("/rss/topics/", "/topics/") + feedUri.Query);
         try
         {

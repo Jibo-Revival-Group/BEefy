@@ -336,7 +336,7 @@ public sealed class ProviderCachingTests
         byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x01, 0x68, 0x02, 0x80, 0x03];
         const string page = """
             <img class="Quavad vwBmvb" srcset="x" alt="" src="/api/attachments/LAB=-w280-h168-p-df-rw" />
-            <button aria-label="More - Robotics lab opens">
+            <button aria-label="More options - Robotics lab opens">
             <img class="Quavad vwBmvb" src="/api/attachments/WIN=-w280-h168-p-df-rw" />
             <button aria-label="More - Students win the coding cup">
             """;
