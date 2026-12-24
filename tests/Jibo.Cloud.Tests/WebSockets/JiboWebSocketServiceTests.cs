@@ -1481,23 +1481,11 @@ public sealed class JiboWebSocketServiceTests
             Binary = new byte[3000]
         });
 
-        Assert.Equal(3, replies.Count);
-        Assert.Equal("LISTEN", ReadReplyType(replies[0]));
-        Assert.Equal("EOS", ReadReplyType(replies[1]));
-        Assert.Equal("SKILL_ACTION", ReadReplyType(replies[2]));
-        Assert.Equal(75, replies[2].DelayMs);
-
+        // As a lone "Hey Jibo": the robot settles by itself, nothing is said.
+        Assert.Equal(["LISTEN", "EOS"], replies.Select(ReadReplyType));
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
-        Assert.Equal("heyJibo",
-            listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
-        Assert.Equal(string.Empty,
-            listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
-        var match = listenPayload.RootElement.GetProperty("data").GetProperty("match");
-        Assert.Equal("@be/nimbus", match.GetProperty("skillID").GetString());
-        Assert.False(match.GetProperty("onRobot").GetBoolean());
-        Assert.Equal("chitchat-skill", match.GetProperty("cloudSkill").GetString());
-        Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises")
-            .GetBoolean());
+        Assert.Equal("SOS_TIMEOUT",
+            listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("annotation").GetString());
     }
 
     [Fact]
@@ -7232,13 +7220,7 @@ public sealed class JiboWebSocketServiceTests
             Binary = new byte[3000]
         });
 
-        Assert.Equal(3, finalReplies.Count);
-        Assert.Equal("LISTEN", ReadReplyType(finalReplies[0]));
-        Assert.Equal("EOS", ReadReplyType(finalReplies[1]));
-        Assert.Equal("SKILL_ACTION", ReadReplyType(finalReplies[2]));
-        Assert.Equal("heyJibo",
-            JsonDocument.Parse(finalReplies[0].Text!).RootElement.GetProperty("data").GetProperty("nlu")
-                .GetProperty("intent").GetString());
+        Assert.Equal(["LISTEN", "EOS"], finalReplies.Select(ReadReplyType));
     }
 
     [Fact]

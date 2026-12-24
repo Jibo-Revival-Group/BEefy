@@ -628,55 +628,6 @@ public sealed class ResponsePlanToSocketMessagesMapper
         }))
     ];
 
-    public static IReadOnlyList<SocketReplyPlan> MapFallback(string transId,
-        IReadOnlyList<string> rules)
-    {
-        return
-        [
-            new SocketReplyPlan(JsonSerializer.Serialize(new
-            {
-                type = "LISTEN",
-                transID = transId,
-                data = new
-                {
-                    asr = new
-                    {
-                        confidence = 0.95,
-                        final = true,
-                        text = string.Empty
-                    },
-                    nlu = new
-                    {
-                        confidence = 0.95,
-                        intent = "heyJibo",
-                        rules,
-                        entities = new Dictionary<string, object?>()
-                    },
-                    match = new
-                    {
-                        intent = "heyJibo",
-                        rule = rules.FirstOrDefault() ?? string.Empty,
-                        score = 0.95,
-                        skillID = "@be/nimbus",
-                        onRobot = false,
-                        launch = true,
-                        cloudSkill = "chitchat-skill",
-                        skipSurprises = true
-                    }
-                }
-            })),
-            new SocketReplyPlan(JsonSerializer.Serialize(new
-            {
-                type = "EOS",
-                ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                msgID = CloudMessageIdFactory.CreateHubMessageId(),
-                transID = transId,
-                data = new { }
-            })),
-            new SocketReplyPlan(JsonSerializer.Serialize(BuildGenericFallbackSkillPayload(transId)), 75)
-        ];
-    }
-
     public static IReadOnlyList<SocketReplyPlan> MapNoInput(string transId, IReadOnlyList<string> rules) =>
         MapNoInput(transId, rules, final: true);
 
@@ -1364,52 +1315,6 @@ public sealed class ResponsePlanToSocketMessagesMapper
             string.Equals(rule, "globals/global_commands_launch", StringComparison.OrdinalIgnoreCase))
             ? ["globals/global_commands_launch"]
             : [];
-    }
-
-    private static object BuildGenericFallbackSkillPayload(string transId)
-    {
-        return new
-        {
-            type = "SKILL_ACTION",
-            final = true,
-            ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            msgID = CloudMessageIdFactory.CreateHubMessageId(),
-            transID = transId,
-            data = new
-            {
-                skill = new
-                {
-                    id = "chitchat-skill"
-                },
-                action = new
-                {
-                    config = new
-                    {
-                        jcp = new
-                        {
-                            type = "SLIM",
-                            config = new
-                            {
-                                play = new
-                                {
-                                    esml =
-                                        "<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>I heard you.</es></speak>",
-                                    meta = new
-                                    {
-                                        prompt_id = "RUNTIME_PROMPT",
-                                        prompt_sub_category = "AN",
-                                        mim_id = "runtime-chat",
-                                        mim_type = "announcement"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                analytics = new Dictionary<string, object?>(),
-                final = true
-            }
-        };
     }
 
     private static object BuildCompletionOnlySkillPayload(string transId, string skillId)
