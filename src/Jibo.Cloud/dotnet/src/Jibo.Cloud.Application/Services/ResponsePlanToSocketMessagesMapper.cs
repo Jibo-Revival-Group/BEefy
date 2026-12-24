@@ -973,7 +973,6 @@ public sealed class ResponsePlanToSocketMessagesMapper
 
         var isJoke = string.Equals(plan.IntentName, "joke", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(skill?.SkillName, "@be/joke", StringComparison.OrdinalIgnoreCase);
-        var isDance = string.Equals(plan.IntentName, "dance", StringComparison.OrdinalIgnoreCase);
         var isKnowledgeSearchNotFound = string.Equals(
             plan.IntentName,
             "knowledge_search_not_found",
@@ -988,9 +987,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
             : payloadSkill;
         // Knowledge search thinking is owned by Nimbus after the robot remaps skillID "answer".
         // Do not embed Thinking_Eye in the speak ESML.
-        var esml = ReadPayloadString(skillPayload, "esml") ?? (isDance
-            ? "<speak>Okay.<break size='0.2'/> Watch this.<anim cat='dance' filter='music, rom-upbeat' /></speak>"
-            : isJoke
+        var esml = ReadPayloadString(skillPayload, "esml") ?? (isJoke
                 ? $"<speak><es cat='happy' filter='!ssa-only, !sfx-only' endNeutral='true'>{LegacyMimPromptNormalizer.ToEsmlBody(speak.Text)}</es></speak>"
                 : $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{LegacyMimPromptNormalizer.ToEsmlBody(speak.Text)}</es></speak>");
         var mimId = ReadPayloadString(skillPayload, "mim_id") ?? (isJoke ? "runtime-joke" : "runtime-chat");

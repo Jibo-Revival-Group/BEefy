@@ -43,13 +43,6 @@ public sealed partial class JiboInteractionService
         return joke with { IntentName = "joke" };
     }
 
-    private JiboInteractionDecision BuildRandomDanceDecision(JiboExperienceCatalog catalog)
-    {
-        var dance = randomizer.Choose(catalog.DanceAnimations);
-        var replyText = randomizer.Choose(catalog.DanceReplies);
-        return BuildDanceDecision("dance", dance, replyText);
-    }
-
     // "Can you dance?" / "Will you dance?" answers like the original RI_JBO_CanDance: the line and then an actual dance.
     // The scripted reply text has its <anim> stripped, so play the prompt's original ESML.
     private JiboInteractionDecision BuildCanDanceDecision(JiboExperienceCatalog catalog)
@@ -67,26 +60,6 @@ public sealed partial class JiboInteractionService
         decision.SkillPayload["esml"] = "<speak>" + original + "</speak>";
         decision.SkillPayload["mim_type"] = "announcement";
         return decision;
-    }
-
-    private JiboInteractionDecision BuildDanceQuestionDecision(JiboExperienceCatalog catalog)
-    {
-        return new JiboInteractionDecision("dance_question", randomizer.Choose(catalog.DanceQuestionReplies));
-    }
-
-    private static JiboInteractionDecision BuildDanceDecision(string intentName, string dance, string replyText)
-    {
-        return new JiboInteractionDecision(
-            intentName,
-            replyText,
-            "chitchat-skill",
-            new Dictionary<string, object?>
-            {
-                ["esml"] =
-                    $"<speak>Okay.<break size='0.2'/> Watch this.<anim cat='dance' filter='music, {dance}' /></speak>",
-                ["mim_id"] = "runtime-chat",
-                ["mim_type"] = "announcement"
-            });
     }
 
     private static JiboInteractionDecision BuildVolumeControlDecision(string intentName, string globalIntent,

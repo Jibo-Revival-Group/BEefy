@@ -6714,6 +6714,8 @@ public sealed class JiboInteractionServiceTests
     [InlineData("do you laugh", "<ssa cat='happy'/>")]
     [InlineData("can you make breakfast", "filter='breakfast, !hf'")]
     [InlineData("do you know any jokes", "<anim cat='question'>")]
+    [InlineData("dance", "filter='&(music),!(beat-box,house,short)'")]
+    [InlineData("do you like to dance", "cat='dance'")]
     [InlineData("twerk", "filter='&(music, twerk), !(short)'")]
     public async Task BuildDecisionAsync_OriginalLine_KeepsItsPerformance(string transcript, string performance)
     {
