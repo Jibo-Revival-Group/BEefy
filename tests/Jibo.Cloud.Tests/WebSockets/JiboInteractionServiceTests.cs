@@ -2805,10 +2805,7 @@ public sealed class JiboInteractionServiceTests
              string.Equals(section["kind"]?.ToString(), "news", StringComparison.OrdinalIgnoreCase)) &&
             section["text"]?.ToString()?.Contains("Space missions", StringComparison.OrdinalIgnoreCase) == true);
         Assert.Contains(sections, static section =>
-            section.TryGetValue("anim_cat", out var animCat) &&
-            section.TryGetValue("anim_meta", out var animMeta) &&
-            string.Equals(animCat?.ToString(), "news", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(animMeta?.ToString(), "news-stinger", StringComparison.OrdinalIgnoreCase));
+            section.TryGetValue("esml", out var esml) && esml!.ToString()!.Contains("meta='news-stinger'", StringComparison.Ordinal));
         // The report shows each story's photo and category, like asking for the news on its own.
         var space = Assert.Single(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "news_headline", StringComparison.OrdinalIgnoreCase) &&
@@ -5929,17 +5926,28 @@ public sealed class JiboInteractionServiceTests
             decision.SkillPayload["news_sections"]);
         Assert.Contains(newsSections, static section =>
             string.Equals(section["kind"]?.ToString(), "news_intro", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(section["anim_meta"]?.ToString(), "news-intro, no-eye-end", StringComparison.OrdinalIgnoreCase));
+            section["esml"]!.ToString()!.Contains("meta='news-intro, no-eye-end'", StringComparison.Ordinal));
         Assert.Contains(newsSections, static section =>
             string.Equals(section["kind"]?.ToString(), "news_headline", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(section["anim_meta"]?.ToString(), "news-stinger", StringComparison.OrdinalIgnoreCase) &&
+            section["esml"]!.ToString()!.Contains("meta='news-stinger'", StringComparison.Ordinal) &&
             section["text"]?.ToString()?.Contains("Local robotics team", StringComparison.OrdinalIgnoreCase) == true);
-        Assert.Contains("Local robotics team unveils weather-ready helper", decision.ReplyText,
-            StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("Here's today's news, from NewsAPI. Local robotics team unveils weather-ready helper.", decision.ReplyText);
+        Assert.EndsWith("And that's what's new in the news.", decision.ReplyText);
+        Assert.Contains("<pitch band='0.9'><pitch mult='0.95'>Community makerspace hosts weekend artificial intelligence expo.</pitch></pitch>",
+            decision.SkillPayload["esml"]!.ToString()!);
         Assert.NotNull(provider.LastRequest);
         Assert.Equal(3, provider.LastRequest!.MaxHeadlines);
     }
 
+
+    // No headlines: Jibo says so, as he did, instead of reading made-up news.
+    [Fact]
+    public async Task BuildDecisionAsync_TellMeTheNews_WithoutHeadlines_SaysTheServiceIsDown()
+    {
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext { RawTranscript = "tell me the news", NormalizedTranscript = "tell me the news" });
+
+        Assert.Equal("Sorry, the news service seems to be down. Maybe it wasn't very interesting anyway.", decision.ReplyText);
+    }
 
     [Fact]
     public async Task BuildDecisionAsync_TellMeTheNews_WithProvider_FiltersUnsafeOrIncompleteHeadlines()

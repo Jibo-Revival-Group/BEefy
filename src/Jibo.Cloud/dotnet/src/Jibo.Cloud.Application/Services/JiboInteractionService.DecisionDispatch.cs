@@ -445,7 +445,7 @@ public sealed partial class JiboInteractionService
             BuildWeatherReportSectionAsync,
             BuildCalendarReportDecisionAsync,
             BuildCommuteReportDecisionAsync,
-            (turnContext, ct) => BuildNewsDecisionAsync(turnContext, string.Empty, catalog, ct, includeOutro: false),
+            (turnContext, ct) => BuildNewsDecisionAsync(turnContext, string.Empty, ct, includeOutro: false),
             cancellationToken);
         if (personalReportDecision is not null) return personalReportDecision;
 
@@ -1830,7 +1830,7 @@ public sealed partial class JiboInteractionService
                 randomizer.Choose(catalog.PersonalReportReplies)),
             "calendar" => await BuildCalendarDecisionAsync(turn, cancellationToken, standalone: true),
             "commute" => await BuildCommuteReportDecisionAsync(turn, cancellationToken),
-            "news" => await BuildNewsDecisionAsync(turn, transcript, catalog, cancellationToken),
+            "news" => await BuildNewsDecisionAsync(turn, transcript, cancellationToken),
             _ => await BuildChatFallbackDecisionAsync(
                 catalog,
                 transcript,

@@ -403,17 +403,13 @@ internal static partial class PersonalReportOrchestrator
         {
             var newsDecision = await newsTask;
             newsSkillPayload = newsDecision.SkillPayload;
-            // Full-report news never plays NewsOutro (Pegasus single-skill only).
-            // Match Pegasus mim order: NewsIntro (news-intro) then one NewsHeadline (news-stinger) per story.
-            if (TryBuildPersonalReportNewsSections(
-                    newsDecision,
-                    newsSkillPayload,
-                    out var newsSpoken,
-                    out var newsSequenceSections))
-            {
-                spokenSections.Add(newsSpoken);
-                sequenceSections.AddRange(newsSequenceSections);
-            }
+            // Intro and one section per story, already without the outro.
+            if (newsSkillPayload is not null && newsSkillPayload.TryGetValue("news_sections", out var rawSections) &&
+                rawSections is IReadOnlyList<IDictionary<string, object?>> newsSections)
+                sequenceSections.AddRange(newsSections);
+            else if (!string.IsNullOrWhiteSpace(newsDecision.ReplyText))
+                sequenceSections.Add(BuildReportSequenceSection("news", newsDecision.ReplyText));
+            spokenSections.Add(newsDecision.ReplyText);
         }
 
         var outro = RenderPersonalReportTemplate(
@@ -462,115 +458,6 @@ internal static partial class PersonalReportOrchestrator
                 section[key] = value;
 
         return section;
-    }
-
-    private static bool TryBuildPersonalReportNewsSections(
-        JiboInteractionDecision newsDecision,
-        IDictionary<string, object?>? newsSkillPayload,
-        out string spokenNews,
-        out List<IDictionary<string, object?>> sequenceSections)
-    {
-        spokenNews = string.Empty;
-        sequenceSections = [];
-
-        var headlineTitles = ExtractNewsHeadlineTitles(newsSkillPayload);
-        if (headlineTitles.Count > 0)
-        {
-            // Pegasus: NewsIntro with news-intro anim, then one NewsHeadline MIM per story.
-            var leadIn = "Here's today's news.";
-            var spokenParts = new List<string> { leadIn };
-            var newsHold = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["hold_timeout"] = 6
-            };
-            sequenceSections.Add(BuildReportSequenceSection(
-                "news_intro",
-                leadIn,
-                "news",
-                "news-intro, no-eye-end",
-                newsHold));
-
-            // The news decision's own headline sections carry each story's photo and category.
-            var newsHeadlineSections = (newsSkillPayload!.TryGetValue("news_sections", out var rawSections)
-                    ? rawSections as IEnumerable<IDictionary<string, object?>>
-                    : null)?
-                .Where(static section => string.Equals(section.TryGetValue("kind", out var kind) ? kind?.ToString() : null,
-                    "news_headline", StringComparison.OrdinalIgnoreCase))
-                .ToList() ?? [];
-            foreach (var title in headlineTitles)
-            {
-                var headlineText = title.EndsWith(".", StringComparison.Ordinal) ? title : $"{title}.";
-                spokenParts.Add(headlineText);
-                var headlineExtras = new Dictionary<string, object?>(newsHold, StringComparer.OrdinalIgnoreCase);
-                var match = newsHeadlineSections.FirstOrDefault(section =>
-                    string.Equals(section.TryGetValue("text", out var text) ? text?.ToString() : null, headlineText,
-                        StringComparison.Ordinal));
-                if (match is not null)
-                    foreach (var (key, value) in match)
-                        if (key.StartsWith("news_", StringComparison.OrdinalIgnoreCase)) headlineExtras[key] = value;
-                sequenceSections.Add(BuildReportSequenceSection(
-                    "news_headline",
-                    headlineText,
-                    "news",
-                    "news-stinger",
-                    headlineExtras));
-            }
-
-            spokenNews = string.Join(" ", spokenParts);
-            return true;
-        }
-
-        if (string.IsNullOrWhiteSpace(newsDecision.ReplyText)) return false;
-
-        var newsText = newsDecision.ReplyText.Trim();
-        spokenNews = newsText;
-        sequenceSections.Add(BuildReportSequenceSection(
-            "news",
-            newsText,
-            "news",
-            "news-stinger",
-            newsSkillPayload));
-        return true;
-    }
-
-    private static IReadOnlyList<string> ExtractNewsHeadlineTitles(IDictionary<string, object?>? newsSkillPayload)
-    {
-        if (newsSkillPayload is null ||
-            !newsSkillPayload.TryGetValue("news_headlines", out var raw) ||
-            raw is null)
-            return [];
-
-        var titles = new List<string>();
-        if (raw is IEnumerable<object?> objectItems)
-        {
-            foreach (var item in objectItems)
-            {
-                if (item is IDictionary<string, object?> dict &&
-                    dict.TryGetValue("title", out var titleObj) &&
-                    titleObj is string title &&
-                    !string.IsNullOrWhiteSpace(title))
-                    titles.Add(title.Trim());
-                else if (item is IReadOnlyDictionary<string, object?> readOnlyDict &&
-                         readOnlyDict.TryGetValue("title", out var readOnlyTitle) &&
-                         readOnlyTitle is string readOnlyTitleText &&
-                         !string.IsNullOrWhiteSpace(readOnlyTitleText))
-                    titles.Add(readOnlyTitleText.Trim());
-            }
-
-            return titles;
-        }
-
-        if (raw is System.Collections.IEnumerable enumerable)
-            foreach (var item in enumerable)
-            {
-                if (item is IDictionary<string, object?> dict &&
-                    dict.TryGetValue("title", out var titleObj) &&
-                    titleObj is string title &&
-                    !string.IsNullOrWhiteSpace(title))
-                    titles.Add(title.Trim());
-            }
-
-        return titles;
     }
 
     private static IDictionary<string, object?> BuildPersonalReportSkillPayload(

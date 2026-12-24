@@ -4352,7 +4352,6 @@ public sealed class JiboWebSocketServiceTests
 
         var introEsml = children[0].GetProperty("config").GetProperty("play").GetProperty("esml").GetString();
         Assert.Contains("news-intro", introEsml, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Here's today's news", introEsml, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(6, children[0].GetProperty("config").GetProperty("timeout").GetInt32());
 
         var joinedChildren = string.Join(
@@ -4361,7 +4360,7 @@ public sealed class JiboWebSocketServiceTests
                 .Select(child => child.GetProperty("config").GetProperty("play").GetProperty("esml").GetString()));
         Assert.Contains("Robotics club opens a new community lab", joinedChildren, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("news-stinger", joinedChildren, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Source: NewsAPI.", joinedChildren, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(" NewsAPI.</speak>", joinedChildren, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -10590,7 +10589,7 @@ public sealed class JiboWebSocketServiceTests
 
             if (i <= 2)
             {
-                Assert.DoesNotContain("news", stripped, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("cat='news'", childEsml); // a weather remark may be "good news"
             }
             else if (childConfig.TryGetProperty("gui", out var gui) &&
                      gui.GetProperty("data").GetString() != "views.commuteTraffic")

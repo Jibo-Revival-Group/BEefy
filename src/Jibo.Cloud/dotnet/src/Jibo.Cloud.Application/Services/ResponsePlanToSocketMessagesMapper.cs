@@ -1652,7 +1652,9 @@ public sealed class ResponsePlanToSocketMessagesMapper
                             string.Equals(animCat, "commute", StringComparison.OrdinalIgnoreCase)
                 ? "0.75"
                 : "0.35";
-            var esml = !string.IsNullOrWhiteSpace(animCat) && !string.IsNullOrWhiteSpace(animMeta)
+            var esml = ReadPayloadString(section, "esml") is { } original
+                ? $"<speak>{original}</speak>" // an original report line, with its own animation and pauses
+                : !string.IsNullOrWhiteSpace(animCat) && !string.IsNullOrWhiteSpace(animMeta)
                 ? $"<speak><anim cat='{EscapeXml(animCat)}' meta='{EscapeXml(animMeta)}' nonBlocking='true' /><break size='{animBreak}'/><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeXml(text)}</es></speak>"
                 : $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeXml(text)}</es></speak>";
 

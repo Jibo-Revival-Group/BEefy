@@ -356,7 +356,6 @@ public sealed partial class JiboInteractionService
     private async Task<JiboInteractionDecision> BuildNewsDecisionAsync(
         TurnContext turn,
         string transcript,
-        JiboExperienceCatalog catalog,
         CancellationToken cancellationToken,
         bool includeOutro = true)
     {
@@ -371,7 +370,6 @@ public sealed partial class JiboInteractionService
                 if (snapshot?.Headlines.Count > 0)
                     return BuildProviderNewsDecision(
                         snapshot,
-                        catalog,
                         preferredCategories,
                         MaxNewsHeadlines,
                         includeOutro);
@@ -382,9 +380,8 @@ public sealed partial class JiboInteractionService
                 var providerHttpStatusCode = snapshot?.ProviderHttpStatusCode;
                 var providerErrorCode = snapshot?.ProviderErrorCode;
 
-                var fallbackBriefingWhenEmpty = randomizer.Choose(catalog.NewsBriefings);
                 return BuildNewsDecision(
-                    fallbackBriefingWhenEmpty,
+                    [NewsSection("news", PickNewsLine("NewsServiceDown"))],
                     null,
                     preferredCategories.Count > 0 ? preferredCategories : null,
                     null,
@@ -405,9 +402,8 @@ public sealed partial class JiboInteractionService
             catch
             {
                 // Provider failures should never block baseline news behavior.
-                var fallbackBriefingOnError = randomizer.Choose(catalog.NewsBriefings);
                 return BuildNewsDecision(
-                    fallbackBriefingOnError,
+                    [NewsSection("news", PickNewsLine("NewsServiceDown"))],
                     null,
                     preferredCategories.Count > 0 ? preferredCategories : null,
                     null,
@@ -417,9 +413,8 @@ public sealed partial class JiboInteractionService
                         MaxNewsHeadlines));
             }
 
-        var fallbackBriefing = randomizer.Choose(catalog.NewsBriefings);
         return BuildNewsDecision(
-            fallbackBriefing,
+            [NewsSection("news", PickNewsLine("NewsServiceDown"))],
             null,
             preferredCategories.Count > 0 ? preferredCategories : null,
             null,
