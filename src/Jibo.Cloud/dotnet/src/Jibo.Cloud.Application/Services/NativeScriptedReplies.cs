@@ -50,8 +50,8 @@ internal static class NativeScriptedReplies
         catch (JsonException) { /* An absent or malformed runtime context cannot prevent a generic response. */ }
         context = context with { Emotion = values.GetValueOrDefault("jibo.emotion")
             ?? NativeConversationValue.Read(turn.Attributes, ChitchatStateMachine.EmotionMetadataKey)?.ToString() };
-        var choices = new List<(string Esml, string? PromptId, string? Rule)>();
-        var partial = new List<(string Esml, string? PromptId, string? Rule)>();
+        var choices = new List<(string Esml, string? PromptId, string? Rule, double Weight)>();
+        var partial = new List<(string Esml, string? PromptId, string? Rule, double Weight)>();
         void Collect()
         {
             foreach (var prompt in document.GetProperty("prompts").EnumerateArray())
@@ -69,7 +69,7 @@ internal static class NativeScriptedReplies
                     unresolved = true; return "";
                 });
                 (unresolved ? partial : choices).Add((esml, prompt.TryGetProperty("prompt_id", out var promptId) ? promptId.GetString() : null,
-                    document.TryGetProperty("rule_name", out var rule) ? rule.GetString() : null));
+                    document.TryGetProperty("rule_name", out var rule) ? rule.GetString() : null, PromptWeight(prompt)));
             }
         }
         Collect();
@@ -91,7 +91,7 @@ internal static class NativeScriptedReplies
             using var fallback = JsonDocument.Parse("{\"mim\":\"CC_Fallback\"}");
             return Build(entry with { Memo = fallback.RootElement.Clone() }, parsed, turn, catalog, randomizer, speaker, localTime);
         }
-        var selected = randomizer.Choose(choices);
+        var selected = randomizer.ChooseWeighted(choices, choice => choice.Weight);
         var reply = WebUtility.HtmlDecode(Regex.Replace(selected.Esml, "<[^>]*>", " ")).Trim();
         // Some performances contain animation only. Keep a non-empty speak action so the ESML reaches Nimbus.
         if (reply.Length == 0) reply = " ";
@@ -108,4 +108,7 @@ internal static class NativeScriptedReplies
             payload["listen_contexts"] = new[] { selected.Rule! };
         return new(parsed.Intent, reply, "chitchat-skill", payload, updates);
     }
+
+    internal static double PromptWeight(JsonElement prompt) =>
+        prompt.TryGetProperty("weight", out var weight) && weight.ValueKind == JsonValueKind.Number ? weight.GetDouble() : 1;
 }
