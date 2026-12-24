@@ -28,7 +28,6 @@ public sealed class JiboExperienceCatalog
     public IReadOnlyList<string> BestFriendReplies { get; init; } = [];
     public IReadOnlyList<string> SingReplies { get; init; } = [];
     public IReadOnlyList<string> HolidaySingReplies { get; init; } = [];
-    public IReadOnlyList<string> DanceAnimations { get; init; } = [];
     public IReadOnlyList<string> GreetingReplies { get; init; } = [];
     public IReadOnlyList<JiboConditionedReply> PartOfDayCorrectionReplies { get; init; } = [];
     public IReadOnlyList<JiboConditionedReply> NotHolidayReplies { get; init; } = [];
@@ -119,11 +118,7 @@ public sealed class JiboExperienceCatalog
     public IReadOnlyList<string> NewsCategoryIntroReplies { get; init; } = [];
     public IReadOnlyList<string> NewsOutroReplies { get; init; } = [];
     public IReadOnlyList<string> WeatherReplies { get; init; } = [];
-    public IReadOnlyList<string> CalendarReplies { get; init; } = [];
     public IReadOnlyList<string> CommuteReplies { get; init; } = [];
     public IReadOnlyList<string> NewsReplies { get; init; } = [];
-    public IReadOnlyList<string> NewsBriefings { get; init; } = [];
     public IReadOnlyList<string> GenericFallbackReplies { get; init; } = [];
-    public IReadOnlyList<string> DanceReplies { get; init; } = [];
-    public IReadOnlyList<string> DanceQuestionReplies { get; init; } = [];
 }
