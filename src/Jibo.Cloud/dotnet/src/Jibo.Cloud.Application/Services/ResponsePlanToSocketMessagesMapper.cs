@@ -228,8 +228,13 @@ public sealed class ResponsePlanToSocketMessagesMapper
             isClockSkillLaunch ? "@be/clock" :
             isIntroductionsLaunch ? "@be/introductions" :
             null;
+        // As Pegasus: an unmatched launch listen gets a null match, and the robot's own @be/idle shows the words it
+        // heard, looks confused and says so only a few times a day.
+        var isUnmatchedLaunch = string.Equals(plan.IntentName, "not_understood", StringComparison.OrdinalIgnoreCase) &&
+                                rules.Contains("launch");
         var shouldEmitCloudSpeak = emitSkillActions &&
                                    speak is not null &&
+                                   !isUnmatchedLaunch &&
                                    !nativeLaunch && !nativeGlobal &&
                                    !isSkillListenIntent &&
                                    !isPromptEchoIntent &&
@@ -308,7 +313,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 skipSurprises = isReportSkillLaunch
             };
         }
-        else if (isStopCommand || (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))
+        else if (isStopCommand || isUnmatchedLaunch || (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))
         {
             // As Pegasus (no IR match on a launch listen): a null match leaves a global stop or a gui command ("start
             // the stopwatch" parses as gui_nav beginning) to the robot's globals (SSM onGlobalParse: the skill's own

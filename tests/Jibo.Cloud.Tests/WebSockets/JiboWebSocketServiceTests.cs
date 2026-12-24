@@ -99,12 +99,16 @@ public sealed class JiboWebSocketServiceTests
         model.Verify(m => m.TryCorrectAsync(heard, It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(accepted, session.LastIntent == "twerk");
         Assert.Equal(heard, session.LastTranscript);
-        Assert.Equal(accepted ? new[] { "EOS", "LISTEN", "SKILL_ACTION" } : new[] { "LISTEN", "EOS", "SKILL_ACTION" }, replies.Select(ReadReplyType));
+        Assert.Equal(accepted ? new[] { "EOS", "LISTEN", "SKILL_ACTION" } : new[] { "LISTEN", "EOS" }, replies.Select(ReadReplyType));
         using var listen = JsonDocument.Parse(Assert.Single(replies, reply => ReadReplyType(reply) == "LISTEN").Text!);
         var data = listen.RootElement.GetProperty("data");
         Assert.Equal(heard, data.GetProperty("asr").GetProperty("text").GetString());
-        Assert.Equal(accepted ? "chitchat-skill" : "@be/nimbus", data.GetProperty("match").GetProperty("skillID").GetString());
-        if (accepted) AssertTwerkPlaybackPayload(replies[2]);
+        if (accepted)
+        {
+            Assert.Equal("chitchat-skill", data.GetProperty("match").GetProperty("skillID").GetString());
+            AssertTwerkPlaybackPayload(replies[2]);
+        }
+        else Assert.Equal(JsonValueKind.Null, data.GetProperty("match").ValueKind);
         Assert.False(session.TurnState.AwaitingTurnCompletion);
     }
 
@@ -7629,7 +7633,7 @@ public sealed class JiboWebSocketServiceTests
             sendStarted.TrySetResult();
             await releaseSend.Task.WaitAsync(ct);
             sent.Enqueue(reply);
-            if (ReadReplyType(reply) == "SKILL_ACTION") skillSent.TrySetResult();
+            if (ReadReplyType(reply) == (expectedIntent == "twerk" ? "SKILL_ACTION" : "EOS")) skillSent.TrySetResult();
         });
         try
         {
@@ -7650,7 +7654,7 @@ public sealed class JiboWebSocketServiceTests
             await skillSent.Task.WaitAsync(timeout.Token);
             Assert.Equal(1, stt.TranscriptionCount);
             Assert.Equal(expectedIntent, session.LastIntent);
-            Assert.Equal(expectedIntent == "twerk" ? new[] { "EOS", "LISTEN", "SKILL_ACTION" } : new[] { "LISTEN", "EOS", "SKILL_ACTION" }, sent.Select(ReadReplyType));
+            Assert.Equal(expectedIntent == "twerk" ? new[] { "EOS", "LISTEN", "SKILL_ACTION" } : new[] { "LISTEN", "EOS" }, sent.Select(ReadReplyType));
             using var listen = JsonDocument.Parse(Assert.Single(sent, reply => ReadReplyType(reply) == "LISTEN").Text!);
             Assert.False(string.IsNullOrWhiteSpace(listen.RootElement.GetProperty("data")
                 .GetProperty("asr").GetProperty("text").GetString()));
