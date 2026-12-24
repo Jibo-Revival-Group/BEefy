@@ -2507,32 +2507,25 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Fact]
-    public async Task BuildDecisionAsync_PersonalReport_StartsOptInStateMachine()
+    public async Task BuildDecisionAsync_PersonalReport_StartsAtOnceForAKnownVoice()
     {
+        TurnContext Asked(string context) => new()
+        {
+            RawTranscript = "personal report", NormalizedTranscript = "personal report",
+            Attributes = new Dictionary<string, object?> { ["context"] = context }
+        };
         var service = CreateService();
 
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = "personal report",
-            NormalizedTranscript = "personal report"
-        });
+        var known = await service.BuildDecisionAsync(Asked(
+            """{"runtime":{"perception":{"speaker":"p1","peoplePresent":["p1"]},"loop":{"users":[{"id":"p1","firstName":"Alex"}]}}}"""));
+        var unknown = await service.BuildDecisionAsync(Asked("""{"runtime":{"perception":{},"loop":{"users":[{"id":"p1","firstName":"Alex"}]}}}"""));
 
-        Assert.Equal("personal_report_opt_in", decision.IntentName);
-        Assert.Equal("Would you like your personal report now?", decision.ReplyText);
-        Assert.Equal("chitchat-skill", decision.SkillName);
-        Assert.NotNull(decision.SkillPayload);
-        Assert.Equal("runtime-chat", decision.SkillPayload["mim_id"]);
-        Assert.Equal("question", decision.SkillPayload["mim_type"]);
-        Assert.Equal("RUNTIME_PROMPT", decision.SkillPayload["prompt_id"]);
-        Assert.Equal("Q", decision.SkillPayload["prompt_sub_category"]);
-        var listenContexts = Assert.IsAssignableFrom<IReadOnlyList<string>>(decision.SkillPayload["listen_contexts"]);
-        Assert.Equal("shared/yes_no", listenContexts[0]);
-        Assert.NotNull(decision.ContextUpdates);
-        Assert.Equal("awaiting_opt_in", decision.ContextUpdates![PersonalReportStateKey]);
-        Assert.Equal(true, decision.ContextUpdates[PersonalReportWeatherEnabledKey]);
-        Assert.Equal(true, decision.ContextUpdates[PersonalReportCalendarEnabledKey]);
-        Assert.Equal(true, decision.ContextUpdates[PersonalReportCommuteEnabledKey]);
-        Assert.Equal(true, decision.ContextUpdates[PersonalReportNewsEnabledKey]);
+        Assert.Equal("personal_report_delivered", known.IntentName);
+        Assert.StartsWith("Sure Alex. Here it is.", known.ReplyText);
+        Assert.Equal("personal_report_request_name", unknown.IntentName);
+        Assert.Equal("Sorry, I'm not exactly sure who this is. Can you tell me?", unknown.ReplyText);
+        Assert.Equal("awaiting_identity_name", unknown.ContextUpdates![PersonalReportStateKey]);
+        Assert.Contains("listen_contexts", unknown.SkillPayload!.Keys);
     }
 
     [Fact]
@@ -2907,7 +2900,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "personal report without weather and no news"
         });
 
-        Assert.Equal("personal_report_opt_in", decision.IntentName);
+        Assert.Equal("personal_report_request_name", decision.IntentName);
         Assert.NotNull(decision.ContextUpdates);
         Assert.Equal(false, decision.ContextUpdates![PersonalReportWeatherEnabledKey]);
         Assert.Equal(false, decision.ContextUpdates[PersonalReportNewsEnabledKey]);
@@ -6488,7 +6481,7 @@ public sealed class JiboInteractionServiceTests
     [InlineData("pick a number", "random_number")]
     [InlineData("you just showed me a picture of a pig", "not_understood")]
     [InlineData("take a picture", "snapshot")]
-    [InlineData("play my personal report", "personal_report_opt_in")]
+    [InlineData("play my personal report", "personal_report_request_name")]
     [InlineData("what time is it supposed to rain", "weather")]
     [InlineData("what's the temperature", "weather")]
     [InlineData("how cold is it outside", "weather")]
@@ -6883,7 +6876,7 @@ public sealed class JiboInteractionServiceTests
     [InlineData("happy hollowayne", "seasonal_holiday_greeting")]
     [InlineData("happy hollo wean", "seasonal_holiday_greeting")]
     [InlineData("go to sle", "sleep")]
-    [InlineData("personal rep", "personal_report_opt_in")]
+    [InlineData("personal rep", "personal_report_request_name")]
     [InlineData("what's on my calend", "calendar")]
     [InlineData("whether", "weather")]
     [InlineData("is it gonna rain today", "weather")]

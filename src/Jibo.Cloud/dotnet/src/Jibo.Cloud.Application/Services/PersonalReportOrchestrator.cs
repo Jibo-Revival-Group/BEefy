@@ -128,22 +128,19 @@ internal static partial class PersonalReportOrchestrator
 
         if (ContainsAnyPhrase(loweredTranscript, CancelPhrases)) return BuildCancelledDecision(toggles);
 
+        // Original PersonalReport graph: asked for, the report starts at once for whoever the voice belongs to; only
+        // an unknown voice is asked for a name. (The "do you want it now" question was for reports Jibo offered himself.)
         if (!isActiveState)
         {
-            var contextUpdates = BuildContextUpdates(
-                AwaitingOptInState,
-                0,
-                0,
-                toggles,
-                ReadString(turn, UserNameMetadataKey),
-                ReadBool(turn, UserVerifiedMetadataKey) ?? false,
-                string.Empty);
+            var toggleLeadIn = string.IsNullOrWhiteSpace(inlineToggleSummary) ? string.Empty : inlineToggleSummary + " ";
+            if (TryReadLoopPreferredFirstName(turn) is { } speaker)
+                return await BuildDeliveredReportDecisionAsync(turn, randomizer, localTime,
+                    toggles, speaker, buildWeatherDecisionAsync, buildCalendarDecisionAsync,
+                    buildCommuteDecisionAsync, buildNewsDecisionAsync, cancellationToken, toggleLeadIn);
 
-            var reply = string.IsNullOrWhiteSpace(inlineToggleSummary)
-                ? "Would you like your personal report now?"
-                : $"{inlineToggleSummary} Would you like your personal report now?";
-
-            return BuildYesNoPromptDecision("personal_report_opt_in", reply, contextUpdates);
+            var question = ReportMims.Pick("PersonalReportWhoIsThis", [], randomizer, localTime);
+            return BuildNamePromptDecision("personal_report_request_name", toggleLeadIn + question.Text,
+                BuildContextUpdates(AwaitingIdentityNameState, 0, 0, toggles, null, false, string.Empty));
         }
 
         if (string.IsNullOrWhiteSpace(loweredTranscript)) return BuildNoInputDecision(turn, state, toggles);
@@ -250,7 +247,7 @@ internal static partial class PersonalReportOrchestrator
 
             case AwaitingIdentityNameState:
             {
-                var parsedName = TryExtractName(loweredTranscript);
+                var parsedName = yesNoReply == YesNoReply.None ? TryExtractName(loweredTranscript) : null;
                 if (string.IsNullOrWhiteSpace(parsedName))
                     return BuildNoMatchDecision(
                         turn,
@@ -289,7 +286,8 @@ internal static partial class PersonalReportOrchestrator
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildCalendarDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildCommuteDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildNewsDecisionAsync,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string toggleLeadIn = "")
     {
         var spokenSections = new List<string>();
         var sequenceSections = new List<IDictionary<string, object?>>();
@@ -298,6 +296,7 @@ internal static partial class PersonalReportOrchestrator
         IDictionary<string, object?>? newsSkillPayload = null;
 
         var kickOff = ReportMims.Pick("PersonalReportKickOff", [], randomizer, localTime, userName);
+        kickOff = kickOff with { Esml = toggleLeadIn + kickOff.Esml };
 
         // Nimbus waits eight seconds for the entire cloud action. Fetch independent
         // sections together and leave time for formatting and socket delivery.
