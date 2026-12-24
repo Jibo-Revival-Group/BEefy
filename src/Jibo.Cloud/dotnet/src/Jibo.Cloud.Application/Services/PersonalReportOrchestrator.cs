@@ -106,7 +106,8 @@ internal static partial class PersonalReportOrchestrator
         TurnContext turn,
         string semanticIntent,
         string loweredTranscript,
-        JiboExperienceCatalog catalog,
+        IJiboRandomizer randomizer,
+        DateTimeOffset? localTime,
         Func<TurnContext, string, CancellationToken, Task<JiboInteractionDecision>> buildWeatherDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildCalendarDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildCommuteDecisionAsync,
@@ -233,7 +234,7 @@ internal static partial class PersonalReportOrchestrator
 
                 return yesNoReply switch
                 {
-                    YesNoReply.Affirmative => await BuildDeliveredReportDecisionAsync(turn, catalog,
+                    YesNoReply.Affirmative => await BuildDeliveredReportDecisionAsync(turn, randomizer, localTime,
                         toggles, currentName, buildWeatherDecisionAsync, buildCalendarDecisionAsync,
                         buildCommuteDecisionAsync, buildNewsDecisionAsync, cancellationToken),
                     YesNoReply.Negative => BuildNamePromptDecision("personal_report_request_name",
@@ -262,7 +263,8 @@ internal static partial class PersonalReportOrchestrator
                 // Session-only identity for this report — do not write cloud personal-memory names.
                 return await BuildDeliveredReportDecisionAsync(
                     turn,
-                    catalog,
+                    randomizer,
+                    localTime,
                     toggles,
                     parsedName,
                     buildWeatherDecisionAsync,
@@ -279,7 +281,8 @@ internal static partial class PersonalReportOrchestrator
 
     private static async Task<JiboInteractionDecision> BuildDeliveredReportDecisionAsync(
         TurnContext turn,
-        JiboExperienceCatalog catalog,
+        IJiboRandomizer randomizer,
+        DateTimeOffset? localTime,
         PersonalReportServiceToggles toggles,
         string userName,
         Func<TurnContext, string, CancellationToken, Task<JiboInteractionDecision>> buildWeatherDecisionAsync,
@@ -294,11 +297,7 @@ internal static partial class PersonalReportOrchestrator
         IDictionary<string, object?>? weatherSkillPayload = null;
         IDictionary<string, object?>? newsSkillPayload = null;
 
-        var kickOff = RenderPersonalReportTemplate(
-            ChoosePersonalReportTemplate(
-                catalog.PersonalReportKickOffReplies,
-                "Okay. Here's your personal report."),
-            userName);
+        var kickOff = ReportMims.Pick("PersonalReportKickOff", [], randomizer, localTime, userName);
 
         // Nimbus waits eight seconds for the entire cloud action. Fetch independent
         // sections together and leave time for formatting and socket delivery.
@@ -327,32 +326,21 @@ internal static partial class PersonalReportOrchestrator
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
-                return new JiboInteractionDecision(section, $"I couldn't fetch your {section} right now.");
+                return new JiboInteractionDecision(section,
+                    ReportMims.Pick(char.ToUpperInvariant(section[0]) + section[1..] + "ServiceDown", [], randomizer, localTime).Text);
             }
         }
 
-        var weatherBlockParts = new List<string> { kickOff };
+        spokenSections.Add(kickOff.Text);
+        sequenceSections.Add(ReportMims.Section("kickoff", kickOff));
         if (toggles.WeatherEnabled)
         {
             var weatherDecision = await weatherTask;
             weatherSkillPayload = weatherDecision.SkillPayload;
-            if (!string.IsNullOrWhiteSpace(weatherDecision.ReplyText))
-                weatherBlockParts.Add(weatherDecision.ReplyText);
-            if (weatherDecision.SkillPayload is null) serviceError = "weather";
+            if (weatherSkillPayload is null) serviceError = "weather";
+            spokenSections.Add(weatherDecision.ReplyText);
+            sequenceSections.Add(BuildReportSequenceSection(weatherSkillPayload is null ? "weather_down" : "weather", weatherDecision.ReplyText));
         }
-
-        var weatherBlockText = string.Join(" ", weatherBlockParts);
-        spokenSections.Add(weatherBlockText);
-        sequenceSections.Add(BuildReportSequenceSection(
-            "kickoff_weather",
-            weatherBlockText,
-            "weather",
-            weatherSkillPayload is not null
-                ? weatherSkillPayload.TryGetValue("weather_icon", out var weatherIcon)
-                    ? weatherIcon?.ToString() ?? "cloudy"
-                    : "cloudy"
-                : null,
-            new Dictionary<string, object?> { ["kickoff_text"] = kickOff }));
 
         if (toggles.CalendarEnabled)
         {
@@ -391,11 +379,10 @@ internal static partial class PersonalReportOrchestrator
                 sequenceSections.Add(BuildReportSequenceSection(section, decision.ReplyText));
         }
 
-        var outro = RenderPersonalReportTemplate(
-            ChoosePersonalReportOutroTemplate(catalog.PersonalReportOutroReplies, toggles),
-            userName);
-        spokenSections.Add(outro);
-        sequenceSections.Add(BuildReportSequenceSection("outro", outro));
+        var anyEnabled = toggles.WeatherEnabled || toggles.CalendarEnabled || toggles.CommuteEnabled || toggles.NewsEnabled;
+        var outro = ReportMims.Pick(anyEnabled ? "PersonalReportOutroConfigured" : "PersonalReportOutroNotConfigured", [], randomizer, localTime, userName);
+        spokenSections.Add(outro.Text);
+        sequenceSections.Add(ReportMims.Section("outro", outro));
 
         var reportText = string.Join(" ", spokenSections);
         return new JiboInteractionDecision(
@@ -413,31 +400,8 @@ internal static partial class PersonalReportOrchestrator
                 serviceError));
     }
 
-    private static IDictionary<string, object?> BuildReportSequenceSection(
-        string kind,
-        string text,
-        string? animCat = null,
-        string? animMeta = null,
-        IDictionary<string, object?>? extraPayload = null)
-    {
-        var section = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["kind"] = kind,
-            ["text"] = text
-        };
-        if (!string.IsNullOrWhiteSpace(animCat)) section["anim_cat"] = animCat;
-        if (!string.IsNullOrWhiteSpace(animMeta)) section["anim_meta"] = animMeta;
-        if (extraPayload is null) return section;
-
-        foreach (var (key, value) in extraPayload)
-            if (!string.Equals(key, "esml", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(key, "skillId", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(key, "cloudSkill", StringComparison.OrdinalIgnoreCase) &&
-                !section.ContainsKey(key))
-                section[key] = value;
-
-        return section;
-    }
+    private static IDictionary<string, object?> BuildReportSequenceSection(string kind, string text) =>
+        new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["kind"] = kind, ["text"] = text };
 
     private static IDictionary<string, object?> BuildPersonalReportSkillPayload(
         string reportText,
@@ -480,42 +444,6 @@ internal static partial class PersonalReportOrchestrator
                 !string.Equals(key, "prompt_sub_category", StringComparison.OrdinalIgnoreCase) &&
                 !payload.ContainsKey(key))
                 payload[key] = value;
-    }
-
-    private static string ChoosePersonalReportOutroTemplate(
-        IReadOnlyList<string> templates,
-        PersonalReportServiceToggles toggles)
-    {
-        const string configuredFallback =
-            "That wraps up your report for the day. Hope you have a good one.";
-        const string unconfiguredFallback =
-            "And that's the report. Next time I can make it more personal in the Jibo app.";
-
-        var isConfigured = toggles.WeatherEnabled ||
-                           toggles.CalendarEnabled ||
-                           toggles.CommuteEnabled ||
-                           toggles.NewsEnabled;
-        var filtered = templates
-            .Where(static template => !string.IsNullOrWhiteSpace(template) &&
-                                      !template.Contains("${dt.", StringComparison.OrdinalIgnoreCase))
-            .Where(template => isConfigured
-                ? !IsUnconfiguredOutroTemplate(template)
-                : IsUnconfiguredOutroTemplate(template))
-            .ToArray();
-
-        if (filtered.Length == 0)
-            return isConfigured ? configuredFallback : unconfiguredFallback;
-
-        return ChoosePersonalReportTemplate(filtered, isConfigured ? configuredFallback : unconfiguredFallback);
-    }
-
-    private static bool IsUnconfiguredOutroTemplate(string template)
-    {
-        return template.Contains("Jibo app", StringComparison.OrdinalIgnoreCase) ||
-               template.Contains("Loop tab", StringComparison.OrdinalIgnoreCase) ||
-               template.Contains("set that up", StringComparison.OrdinalIgnoreCase) ||
-               template.Contains("set <pitch", StringComparison.OrdinalIgnoreCase) ||
-               template.Contains("more personalized report", StringComparison.OrdinalIgnoreCase);
     }
 
     private static JiboInteractionDecision BuildNoInputDecision(
@@ -990,42 +918,6 @@ internal static partial class PersonalReportOrchestrator
         if (words.Length > 4) return null;
 
         return words.Any(static word => word.Any(char.IsDigit)) ? null : cleaned;
-    }
-
-    private static string ChoosePersonalReportTemplate(
-        IReadOnlyList<string> templates,
-        string fallback)
-    {
-        var usableTemplates = templates
-            .Where(static template => !string.IsNullOrWhiteSpace(template) &&
-                                      !template.Contains("${dt.", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-
-        if (usableTemplates.Length == 0) return fallback;
-
-        var speakerAwareTemplate = usableTemplates.FirstOrDefault(static template =>
-            template.Contains("${speaker}", StringComparison.OrdinalIgnoreCase));
-        return ChooseShortestTemplate(speakerAwareTemplate is not null ? [speakerAwareTemplate] : usableTemplates)
-               ?? fallback;
-    }
-
-    private static string RenderPersonalReportTemplate(string template, string userName)
-    {
-        return template
-            .Replace("${speaker}", userName, StringComparison.OrdinalIgnoreCase)
-            .Replace("${speaker}'s", $"{userName}'s", StringComparison.OrdinalIgnoreCase)
-            .Replace("  ", " ", StringComparison.Ordinal)
-            .Trim();
-    }
-
-    private static string? ChooseShortestTemplate(IEnumerable<string> templates)
-    {
-        var selected = templates
-            .Where(static template => !string.IsNullOrWhiteSpace(template))
-            .OrderBy(static template => template.Length)
-            .FirstOrDefault();
-
-        return selected;
     }
 
     private static string EscapeForEsml(string value)

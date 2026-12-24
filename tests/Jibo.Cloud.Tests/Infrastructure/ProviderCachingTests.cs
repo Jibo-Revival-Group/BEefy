@@ -285,7 +285,7 @@ public sealed class ProviderCachingTests
     [Fact]
     public async Task GoogleNewsBriefingProvider_FetchesCategoriesAtTheSameTime()
     {
-        // One category after another ran past the personal report's 5 s deadline ("I couldn't fetch your news").
+        // One category after another ran past the personal report's 5 s deadline.
         var handler = new ConcurrencyHandler(path => path.StartsWith("/rss/headlines/section/topic/")
             ? GoogleNewsFeed($"{path.Split('/').Last()} story is the top one")
             : "<html></html>");

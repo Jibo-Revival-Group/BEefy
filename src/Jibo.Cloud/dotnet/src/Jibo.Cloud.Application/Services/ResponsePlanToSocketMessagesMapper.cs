@@ -1598,8 +1598,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
             var text = ReadPayloadString(section, "text");
             if (string.IsNullOrWhiteSpace(text)) continue;
 
-            var isWeatherSection = string.Equals(kind, "kickoff_weather", StringComparison.OrdinalIgnoreCase) ||
-                                   string.Equals(kind, "weather", StringComparison.OrdinalIgnoreCase);
+            var isWeatherSection = string.Equals(kind, "weather", StringComparison.OrdinalIgnoreCase);
             var animCat = ReadPayloadString(section, "anim_cat");
             var animMeta = ReadPayloadString(section, "anim_meta");
             if (isWeatherSection && string.IsNullOrWhiteSpace(animCat))
@@ -1612,11 +1611,6 @@ public sealed class ResponsePlanToSocketMessagesMapper
             if (isWeatherSection && !string.IsNullOrWhiteSpace(weatherCommentEsml) &&
                 !string.IsNullOrWhiteSpace(weatherHighLowEsml))
             {
-                var kickoff = ReadPayloadString(section, "kickoff_text");
-                if (!string.IsNullOrWhiteSpace(kickoff))
-                    children.Add(ReportSlim(
-                        $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeXml(kickoff)}</es></speak>",
-                        "PersonalReportKickoff_AN_01"));
                 children.Add(ReportSlim(weatherCommentEsml, "PersonalReportWeatherComment_AN_01"));
                 var highLow = ReportSlim(weatherHighLowEsml, "WeatherTodayHighLow_AN_01");
                 var highLowConfig = (IDictionary<string, object?>)highLow["config"]!;

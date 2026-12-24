@@ -2276,7 +2276,7 @@ public sealed class JiboInteractionServiceTests
             var decision = await report.WaitAsync(TimeSpan.FromSeconds(6));
             Assert.Equal("personal_report_delivered", decision.IntentName);
             Assert.Contains("Boston", decision.ReplyText);
-            Assert.Contains("couldn't fetch your calendar", decision.ReplyText);
+            Assert.Contains("Looks like I can't access calendars right now. Sorry.", decision.ReplyText);
             Assert.Equal("idle", decision.ContextUpdates![PersonalReportStateKey]);
             Assert.True(calendarToken.IsCancellationRequested);
         }
@@ -2477,7 +2477,7 @@ public sealed class JiboInteractionServiceTests
                 }
             })).WaitAsync(TimeSpan.FromSeconds(7));
             Assert.Equal("personal_report_delivered", decision.IntentName);
-            Assert.Contains("couldn't fetch your calendar", decision.ReplyText);
+            Assert.Contains("Looks like I can't access calendars right now. Sorry.", decision.ReplyText);
         }
         finally
         {
@@ -2618,7 +2618,7 @@ public sealed class JiboInteractionServiceTests
         Assert.DoesNotContain("And that's it.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("what's new in the news", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("news", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("wraps up your report", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("And that's your report! Have a great day.", decision.ReplyText);
         Assert.True(StripMarkup(decision.ReplyText).Length < 900,
             $"Personal report speech was still too long: {StripMarkup(decision.ReplyText).Length} chars.");
         Assert.Contains("alex", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
@@ -2632,7 +2632,7 @@ public sealed class JiboInteractionServiceTests
         var sections = Assert.IsAssignableFrom<IReadOnlyList<IDictionary<string, object?>>>(
             decision.SkillPayload["personal_report_sections"]);
         Assert.Contains(sections, static section =>
-            string.Equals(section["kind"]?.ToString(), "kickoff_weather", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(section["kind"]?.ToString(), "weather", StringComparison.OrdinalIgnoreCase) &&
             section["text"]?.ToString()?.Contains("meteorology department.", StringComparison.OrdinalIgnoreCase) == true);
         Assert.Contains(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "news", StringComparison.OrdinalIgnoreCase) ||
