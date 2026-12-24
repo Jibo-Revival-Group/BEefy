@@ -15,13 +15,16 @@ public sealed partial class JiboInteractionService
             .FirstOrDefault(static item => item.MemberId == CommuteAddressRecord.HomeMemberId);
     }
 
+    private Task<JiboInteractionDecision> BuildWeatherReportSectionAsync(TurnContext turn, string transcript,
+        CancellationToken cancellationToken) => BuildWeatherReportDecisionAsync(turn, transcript, cancellationToken, inReport: true);
+
     private async Task<JiboInteractionDecision> BuildWeatherReportDecisionAsync(
         TurnContext turn,
         string transcript,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool inReport = false)
     {
         var referenceLocalTime = TryResolveReferenceLocalTime(turn);
-        var catalog = await contentCache.GetCatalogAsync(cancellationToken);
         var normalizedTranscript = NormalizeCommandPhrase(transcript);
         var clientWeatherEntities = ReadEntities(turn);
         // A place said aloud wins; otherwise the home address from BEacon (Commute), and only without one the
@@ -45,11 +48,13 @@ public sealed partial class JiboInteractionService
                 isRangeForecastRequest,
                 isOpenEndedForecastRequest))
             weatherDate = new WeatherDateEntity("tomorrow", 1, "Tomorrow");
+        // From 6 PM the original personal report gives tomorrow's weather.
+        if (inReport && referenceLocalTime is { Hour: >= 18 }) weatherDate = new WeatherDateEntity("tomorrow", 1, "Tomorrow");
 
         if (weatherReportProvider is null)
             return new JiboInteractionDecision(
                 "weather",
-                ChooseWeatherServiceDownReply(catalog));
+                ReportMims.Pick("WeatherServiceDown", [], randomizer, referenceLocalTime).Text);
 
         var weatherCoordinates = string.IsNullOrWhiteSpace(locationQuery)
             ? home is not null ? (home.Latitude, home.Longitude) : TryResolveWeatherCoordinates(turn)
@@ -100,7 +105,7 @@ public sealed partial class JiboInteractionService
             if (weeklySnapshots.Count == 0)
                 return new JiboInteractionDecision(
                     "weather",
-                    "I couldn't fetch the weather right now. Please try again.");
+                    ReportMims.Pick("WeatherServiceDown", [], randomizer, referenceLocalTime).Text);
 
             var weeklySegments = BuildWeeklyForecastCardSegments(weeklySnapshots, referenceLocalTime);
             var weeklySpokenReply = BuildWeeklyForecastSpokenReply(
@@ -133,6 +138,11 @@ public sealed partial class JiboInteractionService
             return new JiboInteractionDecision(
                 "weather",
                 $"I can forecast up to {MaxWeatherForecastDayOffset} days ahead. Try tomorrow or another day this week.");
+        // Yesterday's weather, for "a nice change from yesterday" and "it'll be colder today".
+        var yesterdayTask = weatherDate.ForecastDayOffset == 0
+            ? weatherReportProvider.GetReportAsync(new WeatherReportRequest(locationQuery, weatherCoordinates?.Latitude,
+                weatherCoordinates?.Longitude, false, useCelsius, -1, preferredLocationName), cancellationToken)
+            : Task.FromResult<WeatherReportSnapshot?>(null);
         WeatherReportSnapshot? snapshot;
         try
         {
@@ -155,17 +165,16 @@ public sealed partial class JiboInteractionService
         if (snapshot is null)
             return new JiboInteractionDecision(
                 "weather",
-                ChooseWeatherServiceDownReply(catalog));
+                ReportMims.Pick("WeatherServiceDown", [], randomizer, referenceLocalTime).Text);
 
         snapshot = ApplyPreferredWeatherLocationName(snapshot, preferredLocationName, locationQuery);
-        var (comment, highLow) = BuildWeatherSpokenReply(snapshot, weatherDate, catalog);
-        var spokenReply = string.IsNullOrWhiteSpace(highLow) ? comment : $"{comment} {highLow}";
-        var weatherPayload = BuildWeatherSkillPayload(spokenReply, snapshot, referenceLocalTime, comment, highLow);
-        if (weatherDate.ForecastDayOffset == 1 && !string.IsNullOrWhiteSpace(highLow))
-        {
-            weatherPayload["weather_high_low_mim_id"] = "WeatherTomorrowHighLow";
-            weatherPayload["weather_high_low_prompt_id"] = "WeatherTomorrowHighLow_AN_01";
-        }
+        WeatherReportSnapshot? yesterday = null;
+        try { yesterday = await yesterdayTask.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken); }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* only a remark is lost */ }
+
+        var (comment, highLow) = BuildWeatherLines(snapshot, yesterday, weatherDate, referenceLocalTime, inReport);
+        var spokenReply = highLow is null ? comment.Text : $"{comment.Text} {highLow.Text}";
+        var weatherPayload = BuildWeatherSkillPayload(spokenReply, snapshot, referenceLocalTime, comment, highLow, weatherDate.ForecastDayOffset);
         AddWeatherRequestDiagnostics(
             weatherPayload,
             transcript,
@@ -194,57 +203,38 @@ public sealed partial class JiboInteractionService
         return snapshot with { LocationName = preferredLocationName.Trim() };
     }
 
+    private Task<JiboInteractionDecision> BuildCommuteReportSectionAsync(TurnContext turn, CancellationToken cancellationToken) =>
+        BuildCommuteReportDecisionAsync(turn, cancellationToken, inReport: true);
+
     private async Task<JiboInteractionDecision> BuildCommuteReportDecisionAsync(
         TurnContext turn,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool inReport = false)
     {
-        var catalog = await contentCache.GetCatalogAsync(cancellationToken);
-
-        if (commuteReportProvider is null)
-            return new JiboInteractionDecision(
-                "commute",
-                ChooseCommuteServiceDownReply(catalog));
-
-        CommuteReportSnapshot? snapshot;
+        var localTime = TryResolveReferenceLocalTime(turn) ?? DateTimeOffset.Now;
+        CommuteReportSnapshot? snapshot = null;
         try
         {
-            snapshot = await commuteReportProvider.GetReportAsync(turn, cancellationToken);
+            if (commuteReportProvider is not null) snapshot = await commuteReportProvider.GetReportAsync(turn, cancellationToken);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            snapshot = null;
-        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* said below */ }
 
         if (snapshot is null)
-            return new JiboInteractionDecision(
-                "commute",
-                ChooseCommuteServiceDownReply(catalog));
+            return BuildSectionedReport("commute",
+                [ReportMims.Section("commute", ReportMims.Pick("CommuteServiceDown", [], randomizer, localTime))]);
 
         if (snapshot.RequiresSetup)
             return new JiboInteractionDecision(
                 "commute_setup",
-                ChooseCommuteAppSetupReply(catalog));
+                ChooseCommuteAppSetupReply(await contentCache.GetCatalogAsync(cancellationToken)));
 
-        var commuteReply = BuildCommuteSpokenReply(snapshot, catalog);
-        var commutePayload = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["skillId"] = "report-skill",
-            ["cloudSkill"] = "commute",
-            ["commute_view_enabled"] = true,
-            ["commute_anim_cat"] = "commute",
-            ["commute_anim_meta"] = ResolveCommuteAnimationMeta(snapshot),
-            ["commute_duration_minutes"] = snapshot.DurationMinutes,
-            ["commute_extra_minutes"] = snapshot.ExtraMinutes,
-            ["commute_mode"] = snapshot.Mode,
-            ["esml"] =
-                $"<speak><anim cat='commute' meta='{ResolveCommuteAnimationMeta(snapshot)}' nonBlocking='true' /><break size='0.75'/><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeForEsml(commuteReply)}</es></speak>"
-        };
-        return new JiboInteractionDecision(
-            "commute",
-            commuteReply,
-            "report-skill",
-            commutePayload);
+        return BuildSectionedReport("commute", BuildCommuteSections(snapshot, localTime, ResolveReportSpeaker(turn), inReport));
     }
+
+    private string? ResolveReportSpeaker(TurnContext turn) =>
+        turn.Attributes.TryGetValue(PersonalReportOrchestrator.UserNameMetadataKey, out var name) && name?.ToString() is { Length: > 0 } reportName
+            ? reportName
+            : ResolvePreferredGreetingName(turn, ResolveGreetingPresenceProfile(turn));
 
     private Task<JiboInteractionDecision> BuildCalendarReportDecisionAsync(
         TurnContext turn,
@@ -255,99 +245,37 @@ public sealed partial class JiboInteractionService
         CancellationToken cancellationToken,
         bool standalone)
     {
-        var catalog = await contentCache.GetCatalogAsync(cancellationToken);
-
-        if (calendarReportProvider is null)
-            return new JiboInteractionDecision(
-                "calendar",
-                ChooseCalendarServiceDownReply(catalog),
-                "report-skill",
-                BuildCalendarSkillPayload(null));
-
+        var localTime = TryResolveReferenceLocalTime(turn);
         // "Do I have anything on Tuesday" / "what's on my calendar tomorrow": that day instead of today.
         var day = standalone ? ReadCalendarDay(turn.NormalizedTranscript ?? turn.RawTranscript) : null;
         if (day is not null) turn.Attributes["calendarDay"] = day;
-        var dayLabel = day is null ? null : day == "tomorrow" ? "tomorrow" : "on " + char.ToUpperInvariant(day[0]) + day[1..];
 
-        CalendarReportSnapshot? snapshot;
+        CalendarReportSnapshot? snapshot = null;
         try
         {
-            snapshot = await calendarReportProvider.GetReportAsync(turn, cancellationToken);
+            if (calendarReportProvider is not null) snapshot = await calendarReportProvider.GetReportAsync(turn, cancellationToken);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            snapshot = null;
-        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* said below */ }
 
         if (snapshot is null || snapshot.HasServiceError)
-            return new JiboInteractionDecision(
-                "calendar",
-                ChooseCalendarServiceDownReply(catalog),
-                "report-skill",
-                BuildCalendarSkillPayload(null));
+            return BuildSectionedReport("calendar",
+                [ReportMims.Section("calendar", ReportMims.Pick("CalendarServiceDown", [], randomizer, localTime))]);
 
-        if (standalone && snapshot.EventSummaries.Count > 0 && snapshot.EventSummaries.Count == snapshot.EventTimesOnAt.Count)
-            return BuildCalendarEventsDecision(snapshot, catalog, dayLabel);
-
-        if (dayLabel is not null && snapshot.EventSummaries.Count == 0)
-            return new JiboInteractionDecision("calendar", $"I don't see anything on your calendar {dayLabel}.", "report-skill",
-                BuildCalendarSkillPayload(null));
-
-        var calendarReply = BuildCalendarSpokenReply(snapshot, catalog);
-        return new JiboInteractionDecision(
-            "calendar",
-            calendarReply,
-            "report-skill",
-            BuildCalendarSkillPayload(snapshot));
-    }
-
-    // Standalone calendar, like the original single-skill flow: a count line, then each of today's
-    // events (up to five) on its own card, then an outro.
-    private JiboInteractionDecision BuildCalendarEventsDecision(CalendarReportSnapshot snapshot, JiboExperienceCatalog catalog,
-        string? dayLabel = null)
-    {
-        var count = snapshot.EventSummaries.Count;
-        var when = dayLabel ?? "today";
-        var sections = new List<IDictionary<string, object?>>
+        if (day is not null && snapshot.EventSummaries.Count == 0)
         {
-            new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["kind"] = "calendar_count",
-                ["text"] = count == 1
-                    ? $"Checking your calendar, I see just one thing scheduled {when}."
-                    : $"Checking your calendar {when}, I see you have {count} things coming."
-            }
-        };
-        for (var i = 0; i < Math.Min(count, 5); i += 1)
-        {
-            var summary = snapshot.EventSummaries[i];
-            var time = snapshot.EventTimesOnAt[i];
-            var section = BuildCalendarCard(summary, time);
-            section["kind"] = "calendar_event";
-            section["text"] = i > 0 && time == snapshot.EventTimesOnAt[i - 1]
-                ? $"Also {time}, is {summary}."
-                : $"{summary}, {time}.";
-            sections.Add(section);
+            // The original lines only speak of today and tomorrow together.
+            var dayLabel = day == "tomorrow" ? "tomorrow" : "on " + char.ToUpperInvariant(day[0]) + day[1..];
+            return BuildSectionedReport("calendar",
+                [ReportMims.Section("calendar", new ReportLine("CalendarNothing", "CalendarNothing_AN_01", $"I don't see anything on your calendar {dayLabel}."))]);
         }
-        sections.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["kind"] = "calendar_outro",
-            ["text"] = catalog.CalendarOutroReplies.Count > 0 ? randomizer.Choose(catalog.CalendarOutroReplies) : "And that's it."
-        });
 
-        var payload = BuildCalendarSkillPayload(null);
-        payload["calendar_sections"] = sections;
-        return new JiboInteractionDecision(
-            "calendar",
-            string.Join(" ", sections.Select(section => section["text"])),
-            "report-skill",
-            payload);
+        return BuildSectionedReport("calendar",
+            BuildCalendarSections(snapshot, localTime, ResolveReportSpeaker(turn), !standalone, day));
     }
 
     private async Task<JiboInteractionDecision> BuildNewsDecisionAsync(
         TurnContext turn,
         string transcript,
-        JiboExperienceCatalog catalog,
         CancellationToken cancellationToken,
         bool includeOutro = true)
     {
@@ -362,7 +290,6 @@ public sealed partial class JiboInteractionService
                 if (snapshot?.Headlines.Count > 0)
                     return BuildProviderNewsDecision(
                         snapshot,
-                        catalog,
                         preferredCategories,
                         MaxNewsHeadlines,
                         includeOutro);
@@ -373,9 +300,8 @@ public sealed partial class JiboInteractionService
                 var providerHttpStatusCode = snapshot?.ProviderHttpStatusCode;
                 var providerErrorCode = snapshot?.ProviderErrorCode;
 
-                var fallbackBriefingWhenEmpty = randomizer.Choose(catalog.NewsBriefings);
                 return BuildNewsDecision(
-                    fallbackBriefingWhenEmpty,
+                    [NewsSection("news", PickNewsLine("NewsServiceDown"))],
                     null,
                     preferredCategories.Count > 0 ? preferredCategories : null,
                     null,
@@ -396,9 +322,8 @@ public sealed partial class JiboInteractionService
             catch
             {
                 // Provider failures should never block baseline news behavior.
-                var fallbackBriefingOnError = randomizer.Choose(catalog.NewsBriefings);
                 return BuildNewsDecision(
-                    fallbackBriefingOnError,
+                    [NewsSection("news", PickNewsLine("NewsServiceDown"))],
                     null,
                     preferredCategories.Count > 0 ? preferredCategories : null,
                     null,
@@ -408,9 +333,8 @@ public sealed partial class JiboInteractionService
                         MaxNewsHeadlines));
             }
 
-        var fallbackBriefing = randomizer.Choose(catalog.NewsBriefings);
         return BuildNewsDecision(
-            fallbackBriefing,
+            [NewsSection("news", PickNewsLine("NewsServiceDown"))],
             null,
             preferredCategories.Count > 0 ? preferredCategories : null,
             null,

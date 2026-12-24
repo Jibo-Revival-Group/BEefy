@@ -73,7 +73,7 @@ public sealed class SyntheticTurnContextTests
         Assert.Equal(38.7875, received.Latitude);
         Assert.Equal(-94.2694, received.Longitude);
         Assert.Equal("Pleasant Hill", received.PreferredLocationName);
-        weather.Verify(w => w.GetReportAsync(It.IsAny<WeatherReportRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        weather.Verify(w => w.GetReportAsync(It.Is<WeatherReportRequest>(request => request.ForecastDayOffset == 0), It.IsAny<CancellationToken>()), Times.Once);
         Assert.Empty(await service.HandleMessageAsync(RuntimeContext()));
     }
 

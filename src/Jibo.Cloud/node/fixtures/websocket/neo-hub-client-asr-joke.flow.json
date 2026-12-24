@@ -76,7 +76,7 @@
             "transID": "fixture-trans-joke",
             "data": {
               "skill": {
-                "id": "@be/joke"
+                "id": "chitchat-skill"
               },
               "action": {
                 "config": {
@@ -85,9 +85,8 @@
                     "config": {
                       "play": {
                         "meta": {
-                          "prompt_id": "RUNTIME_PROMPT",
                           "prompt_sub_category": "AN",
-                          "mim_id": "runtime-joke",
+                          "mim_id": "RA_JBO_TellAJoke",
                           "mim_type": "announcement"
                         }
                       }

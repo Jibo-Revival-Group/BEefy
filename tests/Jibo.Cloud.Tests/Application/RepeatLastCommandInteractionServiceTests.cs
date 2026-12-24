@@ -18,7 +18,7 @@ public sealed class RepeatLastCommandInteractionServiceTests
 
         var repeat = await service.BuildDecisionAsync(CreateTurn("hey jibo do that again", "robot-a"));
         Assert.Equal("roll_dice", repeat.IntentName);
-        Assert.Equal("It landed on 4.", repeat.ReplyText);
+        Assert.Equal("RA_JBO_RollOneDie", repeat.SkillPayload!["mim_id"]);
     }
 
     [Fact]
@@ -60,8 +60,8 @@ public sealed class RepeatLastCommandInteractionServiceTests
 
         Assert.Equal("roll_dice", firstRepeat.IntentName);
         Assert.Equal("roll_dice", secondRepeat.IntentName);
-        Assert.Equal("It landed on 4.", firstRepeat.ReplyText);
-        Assert.Equal("It landed on 4.", secondRepeat.ReplyText);
+        Assert.Equal("RA_JBO_RollOneDie", firstRepeat.SkillPayload!["mim_id"]);
+        Assert.Equal("RA_JBO_RollOneDie", secondRepeat.SkillPayload!["mim_id"]);
     }
 
     [Fact]

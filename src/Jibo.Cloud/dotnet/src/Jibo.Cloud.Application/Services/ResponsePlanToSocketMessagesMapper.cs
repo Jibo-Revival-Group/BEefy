@@ -929,7 +929,6 @@ public sealed class ResponsePlanToSocketMessagesMapper
 
         var isJoke = string.Equals(plan.IntentName, "joke", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(skill?.SkillName, "@be/joke", StringComparison.OrdinalIgnoreCase);
-        var isDance = string.Equals(plan.IntentName, "dance", StringComparison.OrdinalIgnoreCase);
         var isKnowledgeSearchNotFound = string.Equals(
             plan.IntentName,
             "knowledge_search_not_found",
@@ -944,9 +943,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
             : payloadSkill;
         // Knowledge search thinking is owned by Nimbus after the robot remaps skillID "answer".
         // Do not embed Thinking_Eye in the speak ESML.
-        var esml = ReadPayloadString(skillPayload, "esml") ?? (isDance
-            ? "<speak>Okay.<break size='0.2'/> Watch this.<anim cat='dance' filter='music, rom-upbeat' /></speak>"
-            : isJoke
+        var esml = ReadPayloadString(skillPayload, "esml") ?? (isJoke
                 ? $"<speak><es cat='happy' filter='!ssa-only, !sfx-only' endNeutral='true'>{LegacyMimPromptNormalizer.ToEsmlBody(speak.Text)}</es></speak>"
                 : $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{LegacyMimPromptNormalizer.ToEsmlBody(speak.Text)}</es></speak>");
         var mimId = ReadPayloadString(skillPayload, "mim_id") ?? (isJoke ? "runtime-joke" : "runtime-chat");
@@ -1020,9 +1017,9 @@ public sealed class ResponsePlanToSocketMessagesMapper
             : [];
         var usePersonalReportSequence = isPersonalReport && personalReportSections.Length > 1;
         var useNewsSequence = isNewsSkill && newsSections.Length > 1;
-        var calendarSections = skillPayload is not null &&
-                               skillPayload.TryGetValue("calendar_sections", out var calendarSectionsRaw)
-            ? ReadPayloadObjectArray(calendarSectionsRaw!)
+        var reportSections = skillPayload is not null &&
+                             skillPayload.TryGetValue("report_sections", out var reportSectionsRaw)
+            ? ReadPayloadObjectArray(reportSectionsRaw!)
             : [];
 
         if (weatherHiLoView is not null)
@@ -1140,32 +1137,17 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 mimId,
                 mimType);
         }
-        else if (calendarSections.Length > 1)
+        else if (!isPersonalReport && reportSections.Length > 1)
         {
-            // Standalone calendar: count, one card per event, outro.
+            // Standalone calendar (count, one card per event, outro) or commute (traffic, when to leave).
             useSequence = true;
             jcpConfig["children"] = BuildPersonalReportSequenceChildren(
-                calendarSections,
+                reportSections,
                 null,
                 "cloudy",
                 promptSubCategory,
                 mimId,
                 mimType);
-        }
-        else if (!isPersonalReport && TryReadPayloadBool(skillPayload, "commute_view_enabled") &&
-                 BuildCommuteTrafficView(ReadPayloadString(skillPayload, "commute_anim_meta")) is { } commuteView)
-        {
-            AttachPausedGuiView(jcpConfig, "commuteTraffic", commuteView);
-            jcpConfig["timeout"] = 6;
-            jcpConfig["no_matches_for_gui"] = 0;
-            jcpConfig["no_inputs_for_gui"] = 0;
-        }
-        else if (!isPersonalReport && BuildCalendarEventView(skillPayload) is { } calendarView)
-        {
-            AttachPausedGuiView(jcpConfig, "calendarEvents", calendarView);
-            jcpConfig["timeout"] = 6;
-            jcpConfig["no_matches_for_gui"] = 0;
-            jcpConfig["no_inputs_for_gui"] = 0;
         }
         else if (useNewsSequence)
         {
@@ -1522,8 +1504,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
             var text = ReadPayloadString(section, "text");
             if (string.IsNullOrWhiteSpace(text)) continue;
 
-            var isWeatherSection = string.Equals(kind, "kickoff_weather", StringComparison.OrdinalIgnoreCase) ||
-                                   string.Equals(kind, "weather", StringComparison.OrdinalIgnoreCase);
+            var isWeatherSection = string.Equals(kind, "weather", StringComparison.OrdinalIgnoreCase);
             var animCat = ReadPayloadString(section, "anim_cat");
             var animMeta = ReadPayloadString(section, "anim_meta");
             if (isWeatherSection && string.IsNullOrWhiteSpace(animCat))
@@ -1536,11 +1517,6 @@ public sealed class ResponsePlanToSocketMessagesMapper
             if (isWeatherSection && !string.IsNullOrWhiteSpace(weatherCommentEsml) &&
                 !string.IsNullOrWhiteSpace(weatherHighLowEsml))
             {
-                var kickoff = ReadPayloadString(section, "kickoff_text");
-                if (!string.IsNullOrWhiteSpace(kickoff))
-                    children.Add(ReportSlim(
-                        $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeXml(kickoff)}</es></speak>",
-                        "PersonalReportKickoff_AN_01"));
                 children.Add(ReportSlim(weatherCommentEsml, "PersonalReportWeatherComment_AN_01"));
                 var highLow = ReportSlim(weatherHighLowEsml, "WeatherTodayHighLow_AN_01");
                 var highLowConfig = (IDictionary<string, object?>)highLow["config"]!;
@@ -1561,7 +1537,9 @@ public sealed class ResponsePlanToSocketMessagesMapper
                             string.Equals(animCat, "commute", StringComparison.OrdinalIgnoreCase)
                 ? "0.75"
                 : "0.35";
-            var esml = !string.IsNullOrWhiteSpace(animCat) && !string.IsNullOrWhiteSpace(animMeta)
+            var esml = ReadPayloadString(section, "esml") is { } original
+                ? $"<speak>{original}</speak>" // an original report line, with its own animation and pauses
+                : !string.IsNullOrWhiteSpace(animCat) && !string.IsNullOrWhiteSpace(animMeta)
                 ? $"<speak><anim cat='{EscapeXml(animCat)}' meta='{EscapeXml(animMeta)}' nonBlocking='true' /><break size='{animBreak}'/><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeXml(text)}</es></speak>"
                 : $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeXml(text)}</es></speak>";
 
@@ -1583,7 +1561,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
 
             var isCommuteSection = string.Equals(kind, "commute", StringComparison.OrdinalIgnoreCase);
             var isNewsSection = kind.StartsWith("news", StringComparison.OrdinalIgnoreCase);
-            var shouldHoldSection = isWeatherSection || calendarView is not null ||
+            var shouldHoldSection = isWeatherSection || calendarView is not null || section.ContainsKey("commute_depart_time") ||
                                     isCommuteSection ||
                                     isNewsSection ||
                                     TryReadPayloadInt(section, "hold_timeout") is > 0;
@@ -1593,6 +1571,8 @@ public sealed class ResponsePlanToSocketMessagesMapper
             if (calendarView is not null) AttachPausedGuiView(config, "calendarEvents", calendarView);
             if (isCommuteSection && BuildCommuteTrafficView(animMeta) is { } trafficView)
                 AttachPausedGuiView(config, "commuteTraffic", trafficView);
+            if (BuildCommuteDepartView(ReadPayloadString(section, "commute_depart_time")) is { } departView)
+                AttachPausedGuiView(config, "commuteDepart", departView);
             if (isNewsSection && BuildNewsHeadlineView(section, index, index == lastNewsPhotoIndex) is { } newsView)
                 AttachPausedGuiView(config, "newsImages", newsView);
 
@@ -1897,6 +1877,29 @@ public sealed class ResponsePlanToSocketMessagesMapper
                         new { id = "trafficRing", src = $"assets/personal-report-skill/commute/{ring}_v01.crn", type = "texture" }
                     }
                 }
+            }
+        };
+    }
+
+    // Original report-skill resources/views/commuteDepart.json: "Depart" over the time to leave.
+    private static object? BuildCommuteDepartView(string? time)
+    {
+        if (time?.Split(' ') is not [var clock, var ampm]) return null;
+        object Label(string id, string text, string size, int x, int y, double anchorX, string family) => new
+        {
+            id, type = "Label", text, position = new { x, y }, targetAnchor = new { x = anchorX, y = 1 },
+            style = new { fontSize = size, fontFamily = family, fontWeight = family.EndsWith("Soft", StringComparison.Ordinal) ? "bold" : "normal", fill = "#FFFFFF", align = "center" }
+        };
+        return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["viewConfig"] = new { type = "View", id = "departTimeView", category = "gui" },
+            ["open"] = new { transitionOpen = "trans_in", removeAll = true },
+            ["defaultSelect"] = new { transitionClose = "trans_out", removeAll = true, leaveEmpty = false },
+            ["componentConfigs"] = new[]
+            {
+                Label("departLabel", "Depart", "90", 640, 225, 0.5, "Proxima Nova Light"),
+                Label("departTimeLabel", clock, "160", 715, 458, 1, "Proxima Nova Soft"),
+                Label("departAmPmLabel", ampm, "90", 720, 446, 0, "Proxima Nova Soft")
             }
         };
     }

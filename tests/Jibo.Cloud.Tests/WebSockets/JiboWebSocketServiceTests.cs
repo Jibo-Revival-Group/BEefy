@@ -4341,7 +4341,6 @@ public sealed class JiboWebSocketServiceTests
 
         var introEsml = children[0].GetProperty("config").GetProperty("play").GetProperty("esml").GetString();
         Assert.Contains("news-intro", introEsml, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Here's today's news", introEsml, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(6, children[0].GetProperty("config").GetProperty("timeout").GetInt32());
 
         var joinedChildren = string.Join(
@@ -4350,7 +4349,7 @@ public sealed class JiboWebSocketServiceTests
                 .Select(child => child.GetProperty("config").GetProperty("play").GetProperty("esml").GetString()));
         Assert.Contains("Robotics club opens a new community lab", joinedChildren, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("news-stinger", joinedChildren, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Source: NewsAPI.", joinedChildren, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(" NewsAPI.</speak>", joinedChildren, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -4401,7 +4400,7 @@ public sealed class JiboWebSocketServiceTests
             .GetProperty("play")
             .GetProperty("esml")
             .GetString();
-        Assert.Contains("weather service is offline", esml, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches("weather service is offline|access (?:my weather source|weather info|the weather)", esml);
     }
 
     [Fact]
@@ -4446,7 +4445,7 @@ public sealed class JiboWebSocketServiceTests
             .GetProperty("play")
             .GetProperty("esml")
             .GetString();
-        Assert.Contains("weather service is offline", esml, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches("weather service is offline|access (?:my weather source|weather info|the weather)", esml);
     }
 
     // Every robot's sports answer carries the score card since 3.1.9, beta tag (.165's runtime.beta) or not.
@@ -10022,7 +10021,7 @@ public sealed class JiboWebSocketServiceTests
 
         var session = _store.FindSessionByToken(token);
         Assert.NotNull(session);
-        Assert.Equal("awaiting_opt_in", session.Metadata[stateKey]?.ToString());
+        session.Metadata[stateKey] = "awaiting_opt_in"; // as if Jibo had offered the report himself
 
         await _service.HandleMessageAsync(new WebSocketMessageEnvelope
         {
@@ -10088,6 +10087,8 @@ public sealed class JiboWebSocketServiceTests
             Token = token,
             Text = """{"type":"CLIENT_ASR","transID":"trans-pr-nlu-start","data":{"text":"personal report"}}"""
         });
+        // as if Jibo had offered the report himself
+        _store.FindSessionByToken(token)!.Metadata["personalReportState"] = "awaiting_opt_in";
 
         await _service.HandleMessageAsync(new WebSocketMessageEnvelope
         {
@@ -10159,7 +10160,7 @@ public sealed class JiboWebSocketServiceTests
 
         var optInSession = _store.FindSessionByToken("conn:connection-personal-report-optin");
         Assert.NotNull(optInSession);
-        Assert.Equal("awaiting_opt_in", optInSession.Metadata[stateKey]?.ToString());
+        optInSession.Metadata[stateKey] = "awaiting_opt_in"; // as if Jibo had offered the report himself
 
         await _service.HandleMessageAsync(new WebSocketMessageEnvelope
         {
@@ -10255,14 +10256,12 @@ public sealed class JiboWebSocketServiceTests
             HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Token = token, Text = text
         });
 
-        await Send("""{"type":"CLIENT_ASR","transID":"trans-pr-name-start","data":{"text":"personal report"}}""");
-        var nameReplies = await Send("""{"type":"CLIENT_ASR","transID":"trans-pr-name-yes","data":{"text":"yes"}}""");
+        var nameReplies = await Send("""{"type":"CLIENT_ASR","transID":"trans-pr-name-start","data":{"text":"personal report"}}""");
 
         using (var skill = JsonDocument.Parse(nameReplies[^1].Text!))
         {
             var jcp = skill.RootElement.GetProperty("data").GetProperty("action").GetProperty("config")
                 .GetProperty("jcp").GetProperty("config");
-            Assert.Contains("Who is this?", jcp.GetProperty("play").GetProperty("esml").GetString());
             Assert.Equal("LISTEN", jcp.GetProperty("listen").GetProperty("type").GetString());
         }
         Assert.Equal("awaiting_identity_name", _store.FindSessionByToken(token)!.Metadata[stateKey]?.ToString());
@@ -10295,7 +10294,7 @@ public sealed class JiboWebSocketServiceTests
         await Send("""{"type":"CLIENT_ASR","transID":"trans-tok-start","data":{"text":"give me my personal report"}}""");
         var first = _store.FindActiveSessionByToken(token);
         Assert.NotNull(first);
-        Assert.Equal("awaiting_opt_in", first.Metadata[stateKey]?.ToString());
+        first.Metadata[stateKey] = "awaiting_opt_in"; // as if Jibo had offered the report himself
         _store.CloseSession(first.SessionId);
 
         var yes = await Send("""{"type":"CLIENT_ASR","transID":"trans-tok-yes","data":{"text":"yes"}}""");
@@ -10323,7 +10322,7 @@ public sealed class JiboWebSocketServiceTests
         Assert.Equal(3, startReplies.Count);
         using (var startListenPayload = JsonDocument.Parse(startReplies[0].Text!))
         {
-            Assert.Equal("personal_report_opt_in",
+            Assert.Equal("personal_report_request_name",
                 startListenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent")
                     .GetString());
         }
@@ -10341,36 +10340,11 @@ public sealed class JiboWebSocketServiceTests
             Assert.Equal("question",
                 jcpConfig.GetProperty("play").GetProperty("meta").GetProperty("mim_type").GetString());
             Assert.Equal("LISTEN", jcpConfig.GetProperty("listen").GetProperty("type").GetString());
-            Assert.Equal("shared/yes_no",
-                jcpConfig.GetProperty("listen").GetProperty("contexts")[0].GetString());
         }
 
         var session = _store.FindSessionByToken(token);
         Assert.NotNull(session);
         Assert.True(session.Metadata.TryGetValue(stateKey, out var stateValue));
-        Assert.Equal("awaiting_opt_in", stateValue?.ToString());
-        Assert.True(session.FollowUpOpen);
-
-        var optInReplies = await _service.HandleMessageAsync(new WebSocketMessageEnvelope
-        {
-            HostName = "neo-hub.jibo.com",
-            Path = "/listen",
-            Kind = "neo-hub-listen",
-            Token = token,
-            Text = """{"type":"CLIENT_ASR","transID":"trans-personal-report-optin","data":{"text":"yes"}}"""
-        });
-
-        Assert.Equal(3, optInReplies.Count);
-        using (var optInListenPayload = JsonDocument.Parse(optInReplies[0].Text!))
-        {
-            Assert.Equal("personal_report_request_name",
-                optInListenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent")
-                    .GetString());
-        }
-
-        session = _store.FindSessionByToken(token);
-        Assert.NotNull(session);
-        Assert.True(session.Metadata.TryGetValue(stateKey, out stateValue));
         Assert.Equal("awaiting_identity_name", stateValue?.ToString());
         Assert.True(session.FollowUpOpen);
 
@@ -10506,22 +10480,8 @@ public sealed class JiboWebSocketServiceTests
         });
 
         Assert.Equal(3, reportStartReplies.Count);
-        Assert.Equal("personal_report_opt_in",
-            JsonDocument.Parse(reportStartReplies[0].Text!).RootElement.GetProperty("data").GetProperty("nlu")
-                .GetProperty("intent").GetString());
-
-        var reportVerifyReplies = await service.HandleMessageAsync(new WebSocketMessageEnvelope
-        {
-            HostName = "neo-hub.jibo.com",
-            Path = "/listen",
-            Kind = "neo-hub-listen",
-            Token = token,
-            Text = """{"type":"CLIENT_ASR","transID":"trans-smoke-report-verify","data":{"text":"uh huh"}}"""
-        });
-
-        Assert.Equal(3, reportVerifyReplies.Count);
         Assert.Equal("personal_report_request_name",
-            JsonDocument.Parse(reportVerifyReplies[0].Text!).RootElement.GetProperty("data").GetProperty("nlu")
+            JsonDocument.Parse(reportStartReplies[0].Text!).RootElement.GetProperty("data").GetProperty("nlu")
                 .GetProperty("intent").GetString());
 
         var reportReplies = await service.HandleMessageAsync(new WebSocketMessageEnvelope
@@ -10573,17 +10533,16 @@ public sealed class JiboWebSocketServiceTests
 
             if (i <= 2)
             {
-                Assert.DoesNotContain("news", stripped, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("cat='news'", childEsml); // a weather remark may be "good news"
             }
             else if (childConfig.TryGetProperty("gui", out var gui) &&
-                     gui.GetProperty("data").GetString() != "views.commuteTraffic")
+                     !gui.GetProperty("data").GetString()!.StartsWith("views.commute", StringComparison.Ordinal))
             {
                 Assert.Fail("Only the weather and commute sections should attach a paused GUI view.");
             }
 
-            if (childEsml.Contains("news-stinger", StringComparison.OrdinalIgnoreCase) ||
-                childEsml.Contains("news-intro", StringComparison.OrdinalIgnoreCase) ||
-                stripped.Contains("news", StringComparison.OrdinalIgnoreCase))
+            if (i > 2 && (childEsml.Contains("cat='news'", StringComparison.Ordinal) ||
+                          stripped.Contains("news", StringComparison.OrdinalIgnoreCase)))
             {
                 sawNews = true;
                 Assert.True(childConfig.TryGetProperty("timeout", out var newsTimeout));
@@ -10598,10 +10557,8 @@ public sealed class JiboWebSocketServiceTests
                 Assert.False(childConfig.TryGetProperty("gui", out _),
                     "Calendar section should not attach a paused GUI view.");
             }
-            if (i == children.GetArrayLength() - 1 &&
-                (stripped.Contains("wraps up your report", StringComparison.OrdinalIgnoreCase) ||
-                 stripped.Contains("that's your report", StringComparison.OrdinalIgnoreCase) ||
-                 stripped.Contains("personal report", StringComparison.OrdinalIgnoreCase)))
+            if (i == children.GetArrayLength() - 1 && childConfig.GetProperty("play").GetProperty("meta")
+                    .GetProperty("prompt_id").GetString() == "PersonalReportoutro_AN_01")
                 sawOutro = true;
 
             Assert.DoesNotContain("And that's it.", stripped, StringComparison.OrdinalIgnoreCase);

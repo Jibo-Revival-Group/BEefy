@@ -16,18 +16,14 @@ public sealed partial class JiboInteractionService
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static JiboInteractionDecision BuildNewsDecision(
-        string spokenBriefing,
+        IReadOnlyList<IDictionary<string, object?>> newsSections,
         string? sourceName,
         IReadOnlyList<string>? categories,
         int? headlineCount,
         IReadOnlyDictionary<string, object?>? providerDiagnostics = null,
-        IReadOnlyList<NewsHeadline>? headlines = null,
-        IReadOnlyList<IDictionary<string, object?>>? newsSections = null)
+        IReadOnlyList<NewsHeadline>? headlines = null)
     {
-        var speakableBriefing = NormalizeNewsSpeechText(spokenBriefing);
-        var resolvedSections = newsSections is { Count: > 0 }
-            ? newsSections
-            : BuildFallbackNewsSections(speakableBriefing);
+        var spokenBriefing = string.Join(" ", newsSections.Select(static section => section["text"]));
         var payload = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["skillId"] = "news",
@@ -39,9 +35,8 @@ public sealed partial class JiboInteractionService
             ["news_view_enabled"] = true,
             ["news_view_kind"] = "newsBriefing",
             ["news_view_mode"] = "provider",
-            ["news_sections"] = resolvedSections,
-            ["esml"] =
-                $"<speak><anim cat='news' meta='news-stinger' nonBlocking='true' /><break size='0.75'/><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeForEsml(speakableBriefing)}</es></speak>"
+            ["news_sections"] = newsSections,
+            ["esml"] = $"<speak>{string.Join(" ", newsSections.Select(static section => section["esml"]))}</speak>"
         };
 
         if (!string.IsNullOrWhiteSpace(sourceName)) payload["news_source"] = sourceName;
@@ -70,9 +65,8 @@ public sealed partial class JiboInteractionService
         return new JiboInteractionDecision("news", spokenBriefing, "news", payload);
     }
 
-    private static JiboInteractionDecision BuildProviderNewsDecision(
+    private JiboInteractionDecision BuildProviderNewsDecision(
         NewsBriefingSnapshot snapshot,
-        JiboExperienceCatalog catalog,
         IReadOnlyList<string> preferredCategories,
         int requestedHeadlineCount,
         bool includeOutro = true)
@@ -82,11 +76,8 @@ public sealed partial class JiboInteractionService
             .Take(MaxNewsHeadlines)
             .ToArray();
         if (headlines.Length == 0)
-        {
-            var fallbackBriefing = ChooseShortestTemplate(catalog.NewsBriefings)
-                                   ?? "I couldn't load fresh news headlines right now.";
             return BuildNewsDecision(
-                fallbackBriefing,
+                [NewsSection("news", PickNewsLine("NewsServiceDown"))],
                 snapshot.SourceName,
                 preferredCategories,
                 0,
@@ -96,19 +87,28 @@ public sealed partial class JiboInteractionService
                     requestedHeadlineCount,
                     0,
                     skippedHeadlineCount: filteredHeadlines.SkippedCount));
+
+        // Original NewsMimLogic order: intro, one headline each, and the outro only outside the personal report.
+        var sections = new List<IDictionary<string, object?>>
+        {
+            NewsSection("news_intro", BuildNewsLeadIn(snapshot.SourceName, includeOutro ? preferredCategories : []))
+        };
+        foreach (var headline in headlines)
+        {
+            var title = headline.Title.Trim();
+            var headlineText = title.EndsWith('.') ? title : $"{title}.";
+            var section = NewsSection("news_headline", PickNewsLine("NewsHeadline", "skill.news.headlines", NormalizeNewsSpeechText(headlineText)));
+            section["text"] = headlineText;
+            section["news_category"] = headline.Category;
+            section["news_image_url"] = headline.Image?.Url;
+            section["news_image_width"] = headline.Image?.Width;
+            section["news_image_height"] = headline.Image?.Height;
+            sections.Add(section);
         }
 
-        var leadIn = BuildNewsLeadIn(snapshot.SourceName, preferredCategories);
-        var joinedHeadlines = string.Join(" ", headlines.Select(static headline => $"{headline.Title}."));
-        var outro = includeOutro
-            ? ChooseShortestTemplate(catalog.NewsOutroReplies) ?? "And that's the news."
-            : null;
-        var spokenBriefing = string.IsNullOrWhiteSpace(outro)
-            ? $"{leadIn} {joinedHeadlines}".Trim()
-            : $"{leadIn} {joinedHeadlines} {outro}".Trim();
-        var newsSections = BuildProviderNewsSections(leadIn, headlines, outro);
+        if (includeOutro) sections.Add(NewsSection("news_outro", PickNewsLine("NewsOutro")));
         return BuildNewsDecision(
-            spokenBriefing,
+            sections,
             snapshot.SourceName,
             preferredCategories,
             headlines.Length,
@@ -118,71 +118,17 @@ public sealed partial class JiboInteractionService
                 requestedHeadlineCount,
                 headlines.Length,
                 skippedHeadlineCount: filteredHeadlines.SkippedCount),
-            headlines,
-            newsSections);
+            headlines);
     }
 
-    private static IReadOnlyList<IDictionary<string, object?>> BuildProviderNewsSections(
-        string leadIn,
-        IReadOnlyList<NewsHeadline> headlines,
-        string? outro)
+    private ReportLine PickNewsLine(string mim, string name = "newsCategory", string value = "") =>
+        ReportMims.Pick(mim, new Dictionary<string, string> { [name] = value }, randomizer, null);
+
+    private static IDictionary<string, object?> NewsSection(string kind, ReportLine line)
     {
-        var sections = new List<IDictionary<string, object?>>(headlines.Count + 2)
-        {
-            new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["kind"] = "news_intro",
-                ["text"] = leadIn,
-                ["anim_cat"] = "news",
-                ["anim_meta"] = "news-intro, no-eye-end",
-                ["hold_timeout"] = 6
-            }
-        };
-
-        foreach (var headline in headlines)
-        {
-            var title = headline.Title.Trim();
-            var headlineText = title.EndsWith(".", StringComparison.Ordinal) ? title : $"{title}.";
-            sections.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["kind"] = "news_headline",
-                ["text"] = headlineText,
-                ["anim_cat"] = "news",
-                ["anim_meta"] = "news-stinger",
-                ["hold_timeout"] = 6,
-                ["news_category"] = headline.Category,
-                ["news_image_url"] = headline.Image?.Url,
-                ["news_image_width"] = headline.Image?.Width,
-                ["news_image_height"] = headline.Image?.Height
-            });
-        }
-
-        if (!string.IsNullOrWhiteSpace(outro))
-            sections.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["kind"] = "news_outro",
-                ["text"] = outro.Trim(),
-                ["hold_timeout"] = 6
-            });
-
-        return sections;
-    }
-
-    private static IReadOnlyList<IDictionary<string, object?>> BuildFallbackNewsSections(string spokenBriefing)
-    {
-        if (string.IsNullOrWhiteSpace(spokenBriefing)) return [];
-
-        return
-        [
-            new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["kind"] = "news",
-                ["text"] = spokenBriefing.Trim(),
-                ["anim_cat"] = "news",
-                ["anim_meta"] = "news-stinger",
-                ["hold_timeout"] = 6
-            }
-        ];
+        var section = ReportMims.Section(kind, line);
+        section["hold_timeout"] = 6;
+        return section;
     }
 
     private static FilteredNewsHeadlines FilterNewsHeadlinesForJibo(IReadOnlyList<NewsHeadline> sourceHeadlines)
@@ -280,21 +226,17 @@ public sealed partial class JiboInteractionService
         };
     }
 
-    private static string BuildNewsLeadIn(string? sourceName, IReadOnlyList<string> preferredCategories)
+    // The original lines credit the Associated Press; the headlines now come from somewhere else.
+    private ReportLine BuildNewsLeadIn(string? sourceName, IReadOnlyList<string> preferredCategories)
     {
-        // Keep the word "news" in the lead-in so personal-report speech clearly announces the section
-        // (Pegasus NewsIntro always says "today's news").
-        var categoryLeadIn = preferredCategories.Count switch
+        var line = preferredCategories.Count is 1 or 2
+            ? PickNewsLine("NewsIntroCategory", "newsCategory", string.Join(" and ", preferredCategories))
+            : PickNewsLine("NewsIntro");
+        return line with
         {
-            <= 0 => "Here's today's news.",
-            1 => $"Here's today's {preferredCategories[0]} news.",
-            2 => $"Here's today's {preferredCategories[0]} and {preferredCategories[1]} news.",
-            _ => "Here's today's news."
+            Esml = Regex.Replace(line.Esml, ",?( from| brought to us by) the associated press", match =>
+                string.IsNullOrWhiteSpace(sourceName) ? string.Empty : match.Value.Replace("the associated press", EscapeForEsml(sourceName), StringComparison.Ordinal))
         };
-
-        return string.IsNullOrWhiteSpace(sourceName)
-            ? categoryLeadIn
-            : $"{categoryLeadIn} Source: {sourceName}.";
     }
 
     private static string NormalizeNewsSpeechText(string text)

@@ -1158,7 +1158,6 @@ public sealed class JiboInteractionServiceTests
 
         Assert.Equal(expectedIntent, decision.IntentName);
         ScriptedReplyTestAssertions.AssertImportedScriptedReply(decision, expectedIntent, expectedReply);
-        Assert.Null(decision.SkillName);
         Assert.Equal("ScriptedResponse", decision.ContextUpdates![ChitchatRouteKey]);
     }
 
@@ -2295,7 +2294,7 @@ public sealed class JiboInteractionServiceTests
             var decision = await report.WaitAsync(TimeSpan.FromSeconds(6));
             Assert.Equal("personal_report_delivered", decision.IntentName);
             Assert.Contains("Boston", decision.ReplyText);
-            Assert.Contains("couldn't fetch your calendar", decision.ReplyText);
+            Assert.Contains("Looks like I can't access calendars right now. Sorry.", decision.ReplyText);
             Assert.Equal("idle", decision.ContextUpdates![PersonalReportStateKey]);
             Assert.True(calendarToken.IsCancellationRequested);
         }
@@ -2310,7 +2309,7 @@ public sealed class JiboInteractionServiceTests
     {
         var calendar = new Mock<ICalendarReportProvider>();
         calendar.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CalendarReportSnapshot(["test event"], ["at 9:15 a.m."], []));
+            .ReturnsAsync(new CalendarReportSnapshot(["test event"], ["at 9:15 a.m."], [], []));
         var service = CreateService(calendarReportProvider: calendar.Object);
 
         var decision = await service.BuildDecisionAsync(new TurnContext
@@ -2338,7 +2337,7 @@ public sealed class JiboInteractionServiceTests
         var calendar = new Mock<ICalendarReportProvider>();
         calendar.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CalendarReportSnapshot(["Coffee with Sam", "Gym", "Pizza night"],
-                ["at 9 a.m.", "at 5:30 p.m.", "at 5:30 p.m."], []));
+                ["at 9 a.m.", "at 5:30 p.m.", "at 5:30 p.m."], [], []));
         var turn = new TurnContext { RawTranscript = "what's on my calendar", NormalizedTranscript = "what's on my calendar" };
         var plan = await new DemoConversationBroker(CreateService(calendarReportProvider: calendar.Object)).HandleTurnAsync(turn);
         var skillAction = ResponsePlanToSocketMessagesMapper.MapProactive(plan, turn, new CloudSession())
@@ -2365,7 +2364,7 @@ public sealed class JiboInteractionServiceTests
     {
         var calendar = new Mock<ICalendarReportProvider>();
         calendar.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CalendarReportSnapshot(["Birthday party"], ["at 7 p.m."], []));
+            .ReturnsAsync(new CalendarReportSnapshot(["Birthday party"], ["at 7 p.m."], [], []));
         var turn = new TurnContext
         {
             RawTranscript = "yes", NormalizedTranscript = "yes",
@@ -2394,7 +2393,7 @@ public sealed class JiboInteractionServiceTests
     {
         var commute = new Mock<ICommuteReportProvider>();
         commute.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CommuteReportSnapshot("Boston", "traffic", 33, "driving", ExtraMinutes: 7));
+            .ReturnsAsync(new CommuteReportSnapshot("Boston", "traffic", 33, "driving", MinutesUntilWork: 90, ExtraMinutes: 7));
         var service = CreateService(commuteReportProvider: commute.Object);
 
         var standaloneTurn = new TurnContext { RawTranscript = "how's my commute", NormalizedTranscript = "how's my commute" };
@@ -2420,6 +2419,53 @@ public sealed class JiboInteractionServiceTests
             Assert.Contains("views.commuteTraffic", json);
             Assert.Contains("commute/trafficBad_v01.crn", json);
         }
+    }
+
+    // Original CommuteMimLogic, by the minutes left until it is time to leave.
+    [Theory]
+    [InlineData("driving", 300, 0, "should take about 30 minutes")]
+    [InlineData("driving", 90, 0, "Traffic looks about normal today. I'd leave around 9 AM, as usual.")]
+    [InlineData("driving", 50, 6, "it'll probably take 6 extra minutes to get to work. I'd leave around 8:20 AM, to get to work on time. That's in about 20 minutes.")]
+    [InlineData("driving", 90, 20, "Traffic looks really bad right now")]
+    [InlineData("driving", 25, 0, "you should've left a few minutes ago")]
+    [InlineData("driving", 10, 0, "you're going to be late")]
+    [InlineData("walking", 90, 9, "Your walk should take about 30 minutes today. I'd leave around 9 AM, as usual.")]
+    [InlineData("transit", 10, 0, "Since work starts at 8:10 AM, it's probably too late to get there on time, it's already 8:00 AM.")]
+    public async Task Commute_SaysWhenToLeave(string mode, int minutesUntilWork, int extra, string expected)
+    {
+        var commute = new Mock<ICommuteReportProvider>();
+        commute.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommuteReportSnapshot("work", "", 30, mode, MinutesUntilWork: minutesUntilWork, ExtraMinutes: extra));
+
+        var decision = await CreateService(commuteReportProvider: commute.Object).BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "how's my commute", NormalizedTranscript = "how's my commute",
+            Attributes = new Dictionary<string, object?> { ["context"] = """{"runtime":{"location":{"iso":"2026-12-14T08:00:00-05:00"}}}""" }
+        });
+
+        Assert.Contains(expected, decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("${", decision.ReplyText);
+    }
+
+    // Original CalendarMimLogic: what is over is left out, and tomorrow is read when today is empty.
+    [Theory]
+    [InlineData("08:00", false, "you have 2 things on the schedule today. Breakfast, at 9 a.m. Holiday, an all day event. And that's it.")]
+    [InlineData("10:00", false, "you have one item on the docket today. Holiday, an all day event. And that's it.")]
+    [InlineData("10:00", true, "Here's what's going on tomorrow. You have one item on the docket. Dentist, at 7:30 a.m. And that's it.")]
+    public async Task StandaloneCalendar_ReadsWhatIsStillToCome(string time, bool emptyToday, string expected)
+    {
+        var calendar = new Mock<ICalendarReportProvider>();
+        calendar.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CalendarReportSnapshot(emptyToday ? [] : ["Breakfast", "Holiday"], emptyToday ? [] : ["at 9 a.m.", "all day"],
+                ["Dentist"], ["at 7:30 a.m."]));
+
+        var decision = await CreateService(calendarReportProvider: calendar.Object).BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "what's on my calendar", NormalizedTranscript = "what's on my calendar",
+            Attributes = new Dictionary<string, object?> { ["context"] = """{"runtime":{"location":{"iso":"2026-12-14T08:00:00-05:00"}}}""".Replace("08:00:00", time + ":00") }
+        });
+
+        Assert.EndsWith(expected, decision.ReplyText);
     }
 
     [Fact]
@@ -2449,7 +2495,7 @@ public sealed class JiboInteractionServiceTests
                 }
             })).WaitAsync(TimeSpan.FromSeconds(7));
             Assert.Equal("personal_report_delivered", decision.IntentName);
-            Assert.Contains("couldn't fetch your calendar", decision.ReplyText);
+            Assert.Contains("Looks like I can't access calendars right now. Sorry.", decision.ReplyText);
         }
         finally
         {
@@ -2479,32 +2525,25 @@ public sealed class JiboInteractionServiceTests
     }
 
     [Fact]
-    public async Task BuildDecisionAsync_PersonalReport_StartsOptInStateMachine()
+    public async Task BuildDecisionAsync_PersonalReport_StartsAtOnceForAKnownVoice()
     {
+        TurnContext Asked(string context) => new()
+        {
+            RawTranscript = "personal report", NormalizedTranscript = "personal report",
+            Attributes = new Dictionary<string, object?> { ["context"] = context }
+        };
         var service = CreateService();
 
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = "personal report",
-            NormalizedTranscript = "personal report"
-        });
+        var known = await service.BuildDecisionAsync(Asked(
+            """{"runtime":{"perception":{"speaker":"p1","peoplePresent":["p1"]},"loop":{"users":[{"id":"p1","firstName":"Alex"}]}}}"""));
+        var unknown = await service.BuildDecisionAsync(Asked("""{"runtime":{"perception":{},"loop":{"users":[{"id":"p1","firstName":"Alex"}]}}}"""));
 
-        Assert.Equal("personal_report_opt_in", decision.IntentName);
-        Assert.Equal("Would you like your personal report now?", decision.ReplyText);
-        Assert.Equal("chitchat-skill", decision.SkillName);
-        Assert.NotNull(decision.SkillPayload);
-        Assert.Equal("runtime-chat", decision.SkillPayload["mim_id"]);
-        Assert.Equal("question", decision.SkillPayload["mim_type"]);
-        Assert.Equal("RUNTIME_PROMPT", decision.SkillPayload["prompt_id"]);
-        Assert.Equal("Q", decision.SkillPayload["prompt_sub_category"]);
-        var listenContexts = Assert.IsAssignableFrom<IReadOnlyList<string>>(decision.SkillPayload["listen_contexts"]);
-        Assert.Equal("shared/yes_no", listenContexts[0]);
-        Assert.NotNull(decision.ContextUpdates);
-        Assert.Equal("awaiting_opt_in", decision.ContextUpdates![PersonalReportStateKey]);
-        Assert.Equal(true, decision.ContextUpdates[PersonalReportWeatherEnabledKey]);
-        Assert.Equal(true, decision.ContextUpdates[PersonalReportCalendarEnabledKey]);
-        Assert.Equal(true, decision.ContextUpdates[PersonalReportCommuteEnabledKey]);
-        Assert.Equal(true, decision.ContextUpdates[PersonalReportNewsEnabledKey]);
+        Assert.Equal("personal_report_delivered", known.IntentName);
+        Assert.StartsWith("Sure Alex. Here it is.", known.ReplyText);
+        Assert.Equal("personal_report_request_name", unknown.IntentName);
+        Assert.Equal("Sorry, I'm not exactly sure who this is. Can you tell me?", unknown.ReplyText);
+        Assert.Equal("awaiting_identity_name", unknown.ContextUpdates![PersonalReportStateKey]);
+        Assert.Contains("listen_contexts", unknown.SkillPayload!.Keys);
     }
 
     [Fact]
@@ -2585,12 +2624,12 @@ public sealed class JiboInteractionServiceTests
         Assert.Contains("Sure alex. Here it is.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Weather.", decision.ReplyText, StringComparison.Ordinal);
         Assert.Contains(
-            "For your weather. In Boston, U.S., it's light rain and 61 degrees Fahrenheit. Today's high is 65, and the low is 54.",
+            "First let's check in with the meteorology department. In Boston, U.S., it's light rain and 61 degrees Fahrenheit.",
             decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("And that's it.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("what's new in the news", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("news", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("wraps up your report", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("And that's your report! Have a great day.", decision.ReplyText);
         Assert.True(StripMarkup(decision.ReplyText).Length < 900,
             $"Personal report speech was still too long: {StripMarkup(decision.ReplyText).Length} chars.");
         Assert.Contains("alex", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
@@ -2599,13 +2638,13 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("personal_report", decision.SkillPayload["cloudSkill"]);
         Assert.Equal(true, decision.SkillPayload["weather_view_enabled"]);
         Assert.Equal("runtime-personal-report", decision.SkillPayload["mim_id"]);
-        Assert.Contains("For your weather.", decision.SkillPayload["personal_report_report_text"]?.ToString(),
+        Assert.Contains("meteorology department.", decision.SkillPayload["personal_report_report_text"]?.ToString(),
             StringComparison.OrdinalIgnoreCase);
         var sections = Assert.IsAssignableFrom<IReadOnlyList<IDictionary<string, object?>>>(
             decision.SkillPayload["personal_report_sections"]);
         Assert.Contains(sections, static section =>
-            string.Equals(section["kind"]?.ToString(), "kickoff_weather", StringComparison.OrdinalIgnoreCase) &&
-            section["text"]?.ToString()?.Contains("For your weather.", StringComparison.OrdinalIgnoreCase) == true);
+            string.Equals(section["kind"]?.ToString(), "weather", StringComparison.OrdinalIgnoreCase) &&
+            section["text"]?.ToString()?.Contains("meteorology department.", StringComparison.OrdinalIgnoreCase) == true);
         Assert.Contains(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "news", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(section["kind"]?.ToString(), "news_intro", StringComparison.OrdinalIgnoreCase) ||
@@ -2653,7 +2692,7 @@ public sealed class JiboInteractionServiceTests
         });
 
         Assert.Equal("personal_report_delivered", decision.IntentName);
-        Assert.Contains("Your calendar says get personal report from jibo, at 6:00 p.m.", decision.ReplyText,
+        Assert.Contains("I see one thing, it's called get personal report from jibo. It starts at 6:00 p.m.", decision.ReplyText,
             StringComparison.OrdinalIgnoreCase);
         Assert.Contains("calendar", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         var sections = Assert.IsAssignableFrom<IReadOnlyList<IDictionary<string, object?>>>(
@@ -2763,9 +2802,7 @@ public sealed class JiboInteractionServiceTests
             decision.SkillPayload["personal_report_sections"]);
         Assert.Contains(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "commute", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(section["anim_cat"]?.ToString(), "commute", StringComparison.OrdinalIgnoreCase) &&
-            section["text"]?.ToString()?.Contains("25", StringComparison.Ordinal) == true &&
-            Equals(section["hold_timeout"], 6));
+            section["text"]?.ToString()?.Contains("25", StringComparison.Ordinal) == true);
         Assert.Contains(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "calendar", StringComparison.OrdinalIgnoreCase) &&
             !section.ContainsKey("hold_timeout") &&
@@ -2824,10 +2861,7 @@ public sealed class JiboInteractionServiceTests
              string.Equals(section["kind"]?.ToString(), "news", StringComparison.OrdinalIgnoreCase)) &&
             section["text"]?.ToString()?.Contains("Space missions", StringComparison.OrdinalIgnoreCase) == true);
         Assert.Contains(sections, static section =>
-            section.TryGetValue("anim_cat", out var animCat) &&
-            section.TryGetValue("anim_meta", out var animMeta) &&
-            string.Equals(animCat?.ToString(), "news", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(animMeta?.ToString(), "news-stinger", StringComparison.OrdinalIgnoreCase));
+            section.TryGetValue("esml", out var esml) && esml!.ToString()!.Contains("meta='news-stinger'", StringComparison.Ordinal));
         // The report shows each story's photo and category, like asking for the news on its own.
         var space = Assert.Single(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "news_headline", StringComparison.OrdinalIgnoreCase) &&
@@ -2884,7 +2918,7 @@ public sealed class JiboInteractionServiceTests
             NormalizedTranscript = "personal report without weather and no news"
         });
 
-        Assert.Equal("personal_report_opt_in", decision.IntentName);
+        Assert.Equal("personal_report_request_name", decision.IntentName);
         Assert.NotNull(decision.ContextUpdates);
         Assert.Equal(false, decision.ContextUpdates![PersonalReportWeatherEnabledKey]);
         Assert.Equal(false, decision.ContextUpdates[PersonalReportNewsEnabledKey]);
@@ -3041,9 +3075,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal(54, decision.SkillPayload["weather_low"]);
         Assert.Equal("F", decision.SkillPayload["weather_unit"]);
         Assert.Equal("Normal", decision.SkillPayload["weather_theme"]);
-        Assert.Equal(
-            "For your weather. In Boston, U.S., it's light rain and 61 degrees Fahrenheit. Today's high is 65, and the low is 54.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Boston, U.S., it's light rain and 61 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 65, and the low is 54.", decision.ReplyText);
         Assert.NotNull(provider.LastRequest);
         Assert.False(provider.LastRequest!.IsTomorrow);
         Assert.Equal(0, provider.LastRequest.ForecastDayOffset);
@@ -3068,9 +3101,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.True(provider.LastRequest?.IsTomorrow);
         Assert.Equal(1, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "First, the weather tomorrow. Tomorrow in Chicago, U.S., it looks mostly cloudy. Tomorrow's high will be 74 and the low will be 60.",
-            decision.ReplyText);
+        Assert.StartsWith("Weather predictions for tomorrow. Tomorrow in Chicago, U.S., it looks mostly cloudy.", decision.ReplyText);
+        Assert.EndsWith("Tomorrow's high will be 74 and the low will be 60.", decision.ReplyText);
     }
 
     [Fact]
@@ -3092,9 +3124,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Seattle", provider.LastRequest?.LocationQuery);
         Assert.False(provider.LastRequest?.IsTomorrow);
         Assert.Equal(0, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "For your weather. In Seattle, U.S., it's light rain and 58 degrees Fahrenheit. Today's high is 61, and the low is 52.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Seattle, U.S., it's light rain and 58 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 61, and the low is 52.", decision.ReplyText);
     }
 
     [Fact]
@@ -3116,9 +3147,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Paris", provider.LastRequest?.LocationQuery);
         Assert.False(provider.LastRequest?.IsTomorrow);
         Assert.Equal(0, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "For your weather. In Paris, FR, it's overcast clouds and 66 degrees Fahrenheit. Today's high is 70, and the low is 60.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Paris, FR, it's overcast clouds and 66 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 70, and the low is 60.", decision.ReplyText);
     }
 
     [Fact]
@@ -3140,9 +3170,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Redmond Oregon", provider.LastRequest?.LocationQuery);
         Assert.False(provider.LastRequest?.IsTomorrow);
         Assert.Equal(0, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "For your weather. In Redmond, U.S., it's clear sky and 63 degrees Fahrenheit. Today's high is 66, and the low is 52.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Redmond, U.S., it's clear sky and 63 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 66, and the low is 52.", decision.ReplyText);
     }
 
     [Fact]
@@ -3164,9 +3193,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("New York City", provider.LastRequest?.LocationQuery);
         Assert.True(provider.LastRequest?.IsTomorrow);
         Assert.Equal(1, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "First, the weather tomorrow. Tomorrow in New York, U.S., it looks partly cloudy. Tomorrow's high will be 76 and the low will be 61.",
-            decision.ReplyText);
+        Assert.StartsWith("Weather predictions for tomorrow. Tomorrow in New York, U.S., it looks partly cloudy.", decision.ReplyText);
+        Assert.EndsWith("Tomorrow's high will be 76 and the low will be 61.", decision.ReplyText);
     }
 
     [Fact]
@@ -3223,9 +3251,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Null(provider.LastRequest?.Latitude);
         Assert.Null(provider.LastRequest?.Longitude);
-        Assert.Equal(
-            "For your weather. In Chicago, U.S., it's mostly cloudy and 70 degrees Fahrenheit. Today's high is 75, and the low is 62.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Chicago, U.S., it's mostly cloudy and 70 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 75, and the low is 62.", decision.ReplyText);
     }
 
     private static InMemoryUserIntegrationStore HomeAddressStore(string robot, string? city)
@@ -3364,9 +3391,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Equal(0, provider.LastRequest?.ForecastDayOffset);
         Assert.False(provider.LastRequest?.IsTomorrow);
-        Assert.Equal(
-            "For your weather. In Chicago, U.S., it's mostly cloudy and 70 degrees Fahrenheit. Today's high is 75, and the low is 62.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Chicago, U.S., it's mostly cloudy and 70 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 75, and the low is 62.", decision.ReplyText);
     }
 
     [Fact]
@@ -3396,9 +3422,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Equal(1, provider.LastRequest?.ForecastDayOffset);
         Assert.True(provider.LastRequest?.IsTomorrow);
-        Assert.Equal(
-            "First, the weather tomorrow. Tomorrow in Chicago, U.S., it looks mostly cloudy. Tomorrow's high will be 75 and the low will be 62.",
-            decision.ReplyText);
+        Assert.StartsWith("Weather predictions for tomorrow. Tomorrow in Chicago, U.S., it looks mostly cloudy.", decision.ReplyText);
+        Assert.EndsWith("Tomorrow's high will be 75 and the low will be 62.", decision.ReplyText);
     }
 
     [Theory]
@@ -3469,9 +3494,7 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("weather", decision.IntentName);
         Assert.Equal(2, provider.LastRequest?.ForecastDayOffset);
         Assert.False(provider.LastRequest?.IsTomorrow);
-        Assert.Equal(
-            "Let's look at the weather. On Monday in Portland, U.S., it looks scattered clouds with a high near 68 degrees Fahrenheit and a low around 53 degrees Fahrenheit.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. On Monday in Portland, U.S., it looks scattered clouds with a high near 68 degrees Fahrenheit and a low around 53 degrees Fahrenheit.", decision.ReplyText);
     }
 
     [Fact]
@@ -3496,9 +3519,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("weather", decision.IntentName);
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Equal(1, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "First, the weather tomorrow. On Tuesday in Chicago, U.S., it looks light rain. Tomorrow's high will be 63 and the low will be 51.",
-            decision.ReplyText);
+        Assert.StartsWith("Weather predictions for tomorrow. On Tuesday in Chicago, U.S., it looks light rain.", decision.ReplyText);
+        Assert.EndsWith("Tomorrow's high will be 63 and the low will be 51.", decision.ReplyText);
     }
 
     [Fact]
@@ -3547,9 +3569,7 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("weather", decision.IntentName);
         Assert.Equal("Paris", provider.LastRequest?.LocationQuery);
         Assert.Equal(2, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "Let's look at the weather. Later this week in Paris, FR, it looks overcast clouds with a high near 70 degrees Fahrenheit and a low around 60 degrees Fahrenheit.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. Later this week in Paris, FR, it looks overcast clouds with a high near 70 degrees Fahrenheit and a low around 60 degrees Fahrenheit.", decision.ReplyText);
     }
 
     [Fact]
@@ -3675,9 +3695,7 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("weather", decision.IntentName);
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Equal(2, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "Let's look at the weather. The day after tomorrow in Chicago, U.S., it looks mostly cloudy with a high near 74 degrees Fahrenheit and a low around 60 degrees Fahrenheit.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. The day after tomorrow in Chicago, U.S., it looks mostly cloudy with a high near 74 degrees Fahrenheit and a low around 60 degrees Fahrenheit.", decision.ReplyText);
     }
 
     [Fact]
@@ -5964,17 +5982,28 @@ public sealed class JiboInteractionServiceTests
             decision.SkillPayload["news_sections"]);
         Assert.Contains(newsSections, static section =>
             string.Equals(section["kind"]?.ToString(), "news_intro", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(section["anim_meta"]?.ToString(), "news-intro, no-eye-end", StringComparison.OrdinalIgnoreCase));
+            section["esml"]!.ToString()!.Contains("meta='news-intro, no-eye-end'", StringComparison.Ordinal));
         Assert.Contains(newsSections, static section =>
             string.Equals(section["kind"]?.ToString(), "news_headline", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(section["anim_meta"]?.ToString(), "news-stinger", StringComparison.OrdinalIgnoreCase) &&
+            section["esml"]!.ToString()!.Contains("meta='news-stinger'", StringComparison.Ordinal) &&
             section["text"]?.ToString()?.Contains("Local robotics team", StringComparison.OrdinalIgnoreCase) == true);
-        Assert.Contains("Local robotics team unveils weather-ready helper", decision.ReplyText,
-            StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("Here's today's news, from NewsAPI. Local robotics team unveils weather-ready helper.", decision.ReplyText);
+        Assert.EndsWith("And that's what's new in the news.", decision.ReplyText);
+        Assert.Contains("<pitch band='0.9'><pitch mult='0.95'>Community makerspace hosts weekend artificial intelligence expo.</pitch></pitch>",
+            decision.SkillPayload["esml"]!.ToString()!);
         Assert.NotNull(provider.LastRequest);
         Assert.Equal(3, provider.LastRequest!.MaxHeadlines);
     }
 
+
+    // No headlines: Jibo says so, as he did, instead of reading made-up news.
+    [Fact]
+    public async Task BuildDecisionAsync_TellMeTheNews_WithoutHeadlines_SaysTheServiceIsDown()
+    {
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext { RawTranscript = "tell me the news", NormalizedTranscript = "tell me the news" });
+
+        Assert.Equal("Sorry, the news service seems to be down. Maybe it wasn't very interesting anyway.", decision.ReplyText);
+    }
 
     [Fact]
     public async Task BuildDecisionAsync_TellMeTheNews_WithProvider_FiltersUnsafeOrIncompleteHeadlines()
@@ -6470,9 +6499,12 @@ public sealed class JiboInteractionServiceTests
     [InlineData("pick a number", "random_number")]
     [InlineData("you just showed me a picture of a pig", "not_understood")]
     [InlineData("take a picture", "snapshot")]
-    [InlineData("play my personal report", "personal_report_opt_in")]
+    [InlineData("play my personal report", "personal_report_request_name")]
     [InlineData("what time is it supposed to rain", "weather")]
     [InlineData("what's the temperature", "weather")]
+    [InlineData("do i need an umbrella", "weather")]
+    [InlineData("should we bring our umbrellas tomorrow", "weather")]
+    [InlineData("i'm cold", "userIsDescriptor")]
     [InlineData("how cold is it outside", "weather")]
     [InlineData("is your software up to date", "updates")]
     [InlineData("set an alarm in five minutes", "timer_value")]
@@ -6695,12 +6727,57 @@ public sealed class JiboInteractionServiceTests
         public double NextUnitInterval() => 0.0;
     }
 
+    [Theory]
+    [InlineData("can you wink", "cat='blinks'")]
+    [InlineData("can you move", "cat='dance'")]
+    [InlineData("do you laugh", "<ssa cat='happy'/>")]
+    [InlineData("can you make breakfast", "filter='breakfast, !hf'")]
+    [InlineData("do you know any jokes", "<anim cat='question'>")]
+    [InlineData("dance", "filter='&(music),!(beat-box,house,short)'")]
+    [InlineData("do you like to dance", "cat='dance'")]
+    [InlineData("twerk", "filter='&(music, twerk), !(short)'")]
+    public async Task BuildDecisionAsync_OriginalLine_KeepsItsPerformance(string transcript, string performance)
+    {
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext { RawTranscript = transcript, NormalizedTranscript = transcript });
+
+        Assert.Equal("chitchat-skill", decision.SkillName);
+        Assert.Contains(performance, decision.SkillPayload!["esml"]!.ToString()!);
+    }
+
+    // Original report-skill WeatherMimLogic: a change since yesterday replaces the usual remark and high/low line.
+    [Theory]
+    [InlineData("cloudy", 60, "clear sky", 72, "WeatherChangeCloudyClear", "WeatherTodayWarmer")]
+    [InlineData("rain", 60, "clear sky", 90, "WeatherChangeWetClear", "WeatherTodayHotter")]
+    [InlineData("clear", 60, "light rain", 50, "WeatherChangeClearWet", "WeatherTodayCooler")]
+    [InlineData("cloudy", 50, "light snow", 30, "WeatherChangeCloudyWet", "WeatherTodayColder")]
+    [InlineData("rain", 60, "light rain", 62, "WeatherCommentRain", "WeatherTodayHighLow")]
+    [InlineData(null, 0, "light rain", 62, "WeatherCommentRain", "WeatherTodayHighLow")]
+    public async Task BuildDecisionAsync_Weather_ComparesWithYesterday(string? yesterday, int yesterdayHigh, string today, int high,
+        string skyMim, string highLowMim)
+    {
+        var service = CreateService(weatherReportProvider: new CapturingWeatherReportProvider
+        {
+            Snapshot = new WeatherReportSnapshot("Boston, US", today, high, high, 20, null, false),
+            Yesterday = yesterday is null ? null : new WeatherReportSnapshot("", yesterday, yesterdayHigh, yesterdayHigh, 20, null, false)
+        });
+
+        var decision = await service.BuildDecisionAsync(new TurnContext { RawTranscript = "what's the weather", NormalizedTranscript = "what's the weather" });
+
+        Assert.Equal(skyMim, decision.SkillPayload!["mim_id"]);
+        Assert.Equal(highLowMim, decision.SkillPayload["weather_high_low_mim_id"]);
+        // The original order: intro, then the sky animation with its sentence and remark.
+        Assert.Matches("^<speak>.*meteorological.*<anim cat='weather' meta='[a-z-]+' nonBlocking='true' />.*Boston.*</speak>$",
+            decision.SkillPayload["weather_comment_esml"]!.ToString()!);
+        Assert.DoesNotContain("${", decision.SkillPayload["esml"]!.ToString()!);
+    }
+
     private sealed class CapturingWeatherReportProvider : IWeatherReportProvider
     {
         public WeatherReportRequest? LastRequest { get; private set; }
         public List<WeatherReportRequest> Requests { get; } = [];
 
         public WeatherReportSnapshot? Snapshot { get; init; }
+        public WeatherReportSnapshot? Yesterday { get; init; }
 
         public Task<WeatherReportSnapshot?> GetReportAsync(
             WeatherReportRequest request,
@@ -6708,7 +6785,7 @@ public sealed class JiboInteractionServiceTests
         {
             LastRequest = request;
             Requests.Add(request);
-            return Task.FromResult(Snapshot);
+            return Task.FromResult(request.ForecastDayOffset < 0 ? Yesterday : Snapshot);
         }
     }
 
@@ -6837,7 +6914,7 @@ public sealed class JiboInteractionServiceTests
     [InlineData("happy hollowayne", "seasonal_holiday_greeting")]
     [InlineData("happy hollo wean", "seasonal_holiday_greeting")]
     [InlineData("go to sle", "sleep")]
-    [InlineData("personal rep", "personal_report_opt_in")]
+    [InlineData("personal rep", "personal_report_request_name")]
     [InlineData("what's on my calend", "calendar")]
     [InlineData("whether", "weather")]
     [InlineData("is it gonna rain today", "weather")]
@@ -6912,7 +6989,7 @@ public sealed class JiboInteractionServiceTests
         string? askedDay = null;
         provider.Setup(p => p.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
             .Callback<TurnContext, CancellationToken>((turn, _) => askedDay = turn.Attributes.TryGetValue("calendarDay", out var day) ? day as string : null)
-            .ReturnsAsync(new CalendarReportSnapshot([], [], []));
+            .ReturnsAsync(new CalendarReportSnapshot([], [], [], []));
         var service = CreateService(calendarReportProvider: provider.Object);
 
         var decision = await service.BuildDecisionAsync(new TurnContext { RawTranscript = "do i have anything scheduled on tuesday", NormalizedTranscript = "do i have anything scheduled on tuesday" });

@@ -532,7 +532,6 @@ public static class LegacyMimCatalogImporter
             BestFriendReplies = Merge(baseCatalog.BestFriendReplies, importedCatalog.BestFriendReplies),
             SingReplies = Merge(baseCatalog.SingReplies, importedCatalog.SingReplies),
             HolidaySingReplies = Merge(baseCatalog.HolidaySingReplies, importedCatalog.HolidaySingReplies),
-            DanceAnimations = Merge(baseCatalog.DanceAnimations, importedCatalog.DanceAnimations),
             GreetingReplies = Merge(baseCatalog.GreetingReplies, importedCatalog.GreetingReplies),
             PartOfDayCorrectionReplies = Merge(baseCatalog.PartOfDayCorrectionReplies,
                 importedCatalog.PartOfDayCorrectionReplies),
@@ -644,13 +643,9 @@ public static class LegacyMimCatalogImporter
                 Merge(baseCatalog.NewsCategoryIntroReplies, importedCatalog.NewsCategoryIntroReplies),
             NewsOutroReplies = Merge(baseCatalog.NewsOutroReplies, importedCatalog.NewsOutroReplies),
             WeatherReplies = Merge(baseCatalog.WeatherReplies, importedCatalog.WeatherReplies),
-            CalendarReplies = Merge(baseCatalog.CalendarReplies, importedCatalog.CalendarReplies),
             CommuteReplies = Merge(baseCatalog.CommuteReplies, importedCatalog.CommuteReplies),
                 NewsReplies = Merge(baseCatalog.NewsReplies, importedCatalog.NewsReplies),
-                NewsBriefings = Merge(baseCatalog.NewsBriefings, importedCatalog.NewsBriefings),
                 GenericFallbackReplies = Merge(baseCatalog.GenericFallbackReplies, importedCatalog.GenericFallbackReplies),
-                DanceReplies = Merge(baseCatalog.DanceReplies, importedCatalog.DanceReplies),
-                DanceQuestionReplies = Merge(baseCatalog.DanceQuestionReplies, importedCatalog.DanceQuestionReplies),
             };
         }
 

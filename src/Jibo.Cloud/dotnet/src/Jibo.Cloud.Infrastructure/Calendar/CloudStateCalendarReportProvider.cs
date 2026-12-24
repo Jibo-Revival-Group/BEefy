@@ -27,6 +27,7 @@ public sealed class CloudStateCalendarReportProvider(ICloudStateStore cloudState
         var todaySummaries = new List<string>();
         var todayTimes = new List<string>();
         var tomorrowSummaries = new List<string>();
+        var tomorrowTimes = new List<string>();
 
         foreach (var entry in calendarEvents
                      .Select(calendarEvent => (
@@ -42,12 +43,13 @@ public sealed class CloudStateCalendarReportProvider(ICloudStateStore cloudState
                 continue;
             }
 
-            if (entry.Date == tomorrow)
-                tomorrowSummaries.Add(entry.Summary);
+            if (entry.Date != tomorrow) continue;
+            tomorrowSummaries.Add(entry.Summary);
+            tomorrowTimes.Add(entry.TimeLabel);
         }
 
         return Task.FromResult<CalendarReportSnapshot?>(
-            new CalendarReportSnapshot(todaySummaries, todayTimes, tomorrowSummaries));
+            new CalendarReportSnapshot(todaySummaries, todayTimes, tomorrowSummaries, tomorrowTimes));
     }
 
     private static string ResolveLoopId(TurnContext turn)

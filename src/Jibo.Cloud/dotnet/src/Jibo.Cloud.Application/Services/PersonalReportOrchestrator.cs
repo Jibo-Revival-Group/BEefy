@@ -106,7 +106,8 @@ internal static partial class PersonalReportOrchestrator
         TurnContext turn,
         string semanticIntent,
         string loweredTranscript,
-        JiboExperienceCatalog catalog,
+        IJiboRandomizer randomizer,
+        DateTimeOffset? localTime,
         Func<TurnContext, string, CancellationToken, Task<JiboInteractionDecision>> buildWeatherDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildCalendarDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildCommuteDecisionAsync,
@@ -127,22 +128,19 @@ internal static partial class PersonalReportOrchestrator
 
         if (ContainsAnyPhrase(loweredTranscript, CancelPhrases)) return BuildCancelledDecision(toggles);
 
+        // Original PersonalReport graph: asked for, the report starts at once for whoever the voice belongs to; only
+        // an unknown voice is asked for a name. (The "do you want it now" question was for reports Jibo offered himself.)
         if (!isActiveState)
         {
-            var contextUpdates = BuildContextUpdates(
-                AwaitingOptInState,
-                0,
-                0,
-                toggles,
-                ReadString(turn, UserNameMetadataKey),
-                ReadBool(turn, UserVerifiedMetadataKey) ?? false,
-                string.Empty);
+            var toggleLeadIn = string.IsNullOrWhiteSpace(inlineToggleSummary) ? string.Empty : inlineToggleSummary + " ";
+            if (TryReadLoopPreferredFirstName(turn) is { } speaker)
+                return await BuildDeliveredReportDecisionAsync(turn, randomizer, localTime,
+                    toggles, speaker, buildWeatherDecisionAsync, buildCalendarDecisionAsync,
+                    buildCommuteDecisionAsync, buildNewsDecisionAsync, cancellationToken, toggleLeadIn);
 
-            var reply = string.IsNullOrWhiteSpace(inlineToggleSummary)
-                ? "Would you like your personal report now?"
-                : $"{inlineToggleSummary} Would you like your personal report now?";
-
-            return BuildYesNoPromptDecision("personal_report_opt_in", reply, contextUpdates);
+            var question = ReportMims.Pick("PersonalReportWhoIsThis", [], randomizer, localTime);
+            return BuildNamePromptDecision("personal_report_request_name", toggleLeadIn + question.Text,
+                BuildContextUpdates(AwaitingIdentityNameState, 0, 0, toggles, null, false, string.Empty));
         }
 
         if (string.IsNullOrWhiteSpace(loweredTranscript)) return BuildNoInputDecision(turn, state, toggles);
@@ -233,7 +231,7 @@ internal static partial class PersonalReportOrchestrator
 
                 return yesNoReply switch
                 {
-                    YesNoReply.Affirmative => await BuildDeliveredReportDecisionAsync(turn, catalog,
+                    YesNoReply.Affirmative => await BuildDeliveredReportDecisionAsync(turn, randomizer, localTime,
                         toggles, currentName, buildWeatherDecisionAsync, buildCalendarDecisionAsync,
                         buildCommuteDecisionAsync, buildNewsDecisionAsync, cancellationToken),
                     YesNoReply.Negative => BuildNamePromptDecision("personal_report_request_name",
@@ -249,7 +247,7 @@ internal static partial class PersonalReportOrchestrator
 
             case AwaitingIdentityNameState:
             {
-                var parsedName = TryExtractName(loweredTranscript);
+                var parsedName = yesNoReply == YesNoReply.None ? TryExtractName(loweredTranscript) : null;
                 if (string.IsNullOrWhiteSpace(parsedName))
                     return BuildNoMatchDecision(
                         turn,
@@ -262,7 +260,8 @@ internal static partial class PersonalReportOrchestrator
                 // Session-only identity for this report — do not write cloud personal-memory names.
                 return await BuildDeliveredReportDecisionAsync(
                     turn,
-                    catalog,
+                    randomizer,
+                    localTime,
                     toggles,
                     parsedName,
                     buildWeatherDecisionAsync,
@@ -279,14 +278,16 @@ internal static partial class PersonalReportOrchestrator
 
     private static async Task<JiboInteractionDecision> BuildDeliveredReportDecisionAsync(
         TurnContext turn,
-        JiboExperienceCatalog catalog,
+        IJiboRandomizer randomizer,
+        DateTimeOffset? localTime,
         PersonalReportServiceToggles toggles,
         string userName,
         Func<TurnContext, string, CancellationToken, Task<JiboInteractionDecision>> buildWeatherDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildCalendarDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildCommuteDecisionAsync,
         Func<TurnContext, CancellationToken, Task<JiboInteractionDecision>> buildNewsDecisionAsync,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string toggleLeadIn = "")
     {
         var spokenSections = new List<string>();
         var sequenceSections = new List<IDictionary<string, object?>>();
@@ -294,11 +295,8 @@ internal static partial class PersonalReportOrchestrator
         IDictionary<string, object?>? weatherSkillPayload = null;
         IDictionary<string, object?>? newsSkillPayload = null;
 
-        var kickOff = RenderPersonalReportTemplate(
-            ChoosePersonalReportTemplate(
-                catalog.PersonalReportKickOffReplies,
-                "Okay. Here's your personal report."),
-            userName);
+        var kickOff = ReportMims.Pick("PersonalReportKickOff", [], randomizer, localTime, userName);
+        kickOff = kickOff with { Esml = toggleLeadIn + kickOff.Esml };
 
         // Nimbus waits eight seconds for the entire cloud action. Fetch independent
         // sections together and leave time for formatting and socket delivery.
@@ -327,69 +325,32 @@ internal static partial class PersonalReportOrchestrator
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
-                return new JiboInteractionDecision(section, $"I couldn't fetch your {section} right now.");
+                return new JiboInteractionDecision(section,
+                    ReportMims.Pick(char.ToUpperInvariant(section[0]) + section[1..] + "ServiceDown", [], randomizer, localTime).Text);
             }
         }
 
-        var weatherBlockParts = new List<string> { kickOff };
+        spokenSections.Add(kickOff.Text);
+        sequenceSections.Add(ReportMims.Section("kickoff", kickOff));
         if (toggles.WeatherEnabled)
         {
             var weatherDecision = await weatherTask;
             weatherSkillPayload = weatherDecision.SkillPayload;
-            if (!string.IsNullOrWhiteSpace(weatherDecision.ReplyText))
-                weatherBlockParts.Add(weatherDecision.ReplyText);
-            if (IsWeatherErrorReply(weatherDecision.ReplyText)) serviceError = "weather";
+            if (weatherSkillPayload is null) serviceError = "weather";
+            spokenSections.Add(weatherDecision.ReplyText);
+            sequenceSections.Add(BuildReportSequenceSection(weatherSkillPayload is null ? "weather_down" : "weather", weatherDecision.ReplyText));
         }
-
-        var weatherBlockText = string.Join(" ", weatherBlockParts);
-        spokenSections.Add(weatherBlockText);
-        sequenceSections.Add(BuildReportSequenceSection(
-            "kickoff_weather",
-            weatherBlockText,
-            "weather",
-            weatherSkillPayload is not null
-                ? weatherSkillPayload.TryGetValue("weather_icon", out var weatherIcon)
-                    ? weatherIcon?.ToString() ?? "cloudy"
-                    : "cloudy"
-                : null,
-            new Dictionary<string, object?> { ["kickoff_text"] = kickOff }));
 
         if (toggles.CalendarEnabled)
         {
-            var calendarDecision = await calendarTask;
-            var calendarReply = calendarDecision.ReplyText;
-            if (!string.IsNullOrWhiteSpace(calendarReply))
-            {
-                // Full-report calendar never plays CalendarOutro (Pegasus single-skill only).
-                // Skip calendar GUI/hold for now — missing views.calendarEvents freezes the robot.
-                spokenSections.Add(calendarReply);
-                sequenceSections.Add(BuildReportSequenceSection("calendar", calendarReply,
-                    extraPayload: calendarDecision.SkillPayload));
-            }
+            AddSections("calendar", await calendarTask);
         }
 
         if (toggles.CommuteEnabled)
         {
             var commuteDecision = await commuteTask;
-            var commuteReply = commuteDecision.ReplyText;
             // No commute set up: the report says nothing about it (the standalone question still explains).
-            if (!string.IsNullOrWhiteSpace(commuteReply) && commuteDecision.IntentName != "commute_setup")
-            {
-                spokenSections.Add(commuteReply.Trim());
-                var animMeta = commuteDecision.SkillPayload is not null &&
-                               commuteDecision.SkillPayload.TryGetValue("commute_anim_meta", out var meta)
-                    ? meta?.ToString()
-                    : "commute-normal, no-eye-end";
-                sequenceSections.Add(BuildReportSequenceSection(
-                    "commute",
-                    commuteReply.Trim(),
-                    "commute",
-                    animMeta,
-                    new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        ["hold_timeout"] = 6
-                    }));
-            }
+            if (commuteDecision.IntentName != "commute_setup") AddSections("commute", commuteDecision);
         }
 
         // Only when a phone paired through BEep reported in the last two hours.
@@ -403,24 +364,24 @@ internal static partial class PersonalReportOrchestrator
         {
             var newsDecision = await newsTask;
             newsSkillPayload = newsDecision.SkillPayload;
-            // Full-report news never plays NewsOutro (Pegasus single-skill only).
-            // Match Pegasus mim order: NewsIntro (news-intro) then one NewsHeadline (news-stinger) per story.
-            if (TryBuildPersonalReportNewsSections(
-                    newsDecision,
-                    newsSkillPayload,
-                    out var newsSpoken,
-                    out var newsSequenceSections))
-            {
-                spokenSections.Add(newsSpoken);
-                sequenceSections.AddRange(newsSequenceSections);
-            }
+            AddSections("news", newsDecision);
         }
 
-        var outro = RenderPersonalReportTemplate(
-            ChoosePersonalReportOutroTemplate(catalog.PersonalReportOutroReplies, toggles),
-            userName);
-        spokenSections.Add(outro);
-        sequenceSections.Add(BuildReportSequenceSection("outro", outro));
+        void AddSections(string section, JiboInteractionDecision decision)
+        {
+            if (string.IsNullOrWhiteSpace(decision.ReplyText)) return;
+            spokenSections.Add(decision.ReplyText);
+            if (decision.SkillPayload is { } payload && (payload.TryGetValue("report_sections", out var parts) || payload.TryGetValue("news_sections", out parts)) &&
+                parts is IEnumerable<IDictionary<string, object?>> sections)
+                sequenceSections.AddRange(sections);
+            else
+                sequenceSections.Add(BuildReportSequenceSection(section, decision.ReplyText));
+        }
+
+        var anyEnabled = toggles.WeatherEnabled || toggles.CalendarEnabled || toggles.CommuteEnabled || toggles.NewsEnabled;
+        var outro = ReportMims.Pick(anyEnabled ? "PersonalReportOutroConfigured" : "PersonalReportOutroNotConfigured", [], randomizer, localTime, userName);
+        spokenSections.Add(outro.Text);
+        sequenceSections.Add(ReportMims.Section("outro", outro));
 
         var reportText = string.Join(" ", spokenSections);
         return new JiboInteractionDecision(
@@ -438,140 +399,8 @@ internal static partial class PersonalReportOrchestrator
                 serviceError));
     }
 
-    private static IDictionary<string, object?> BuildReportSequenceSection(
-        string kind,
-        string text,
-        string? animCat = null,
-        string? animMeta = null,
-        IDictionary<string, object?>? extraPayload = null)
-    {
-        var section = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["kind"] = kind,
-            ["text"] = text
-        };
-        if (!string.IsNullOrWhiteSpace(animCat)) section["anim_cat"] = animCat;
-        if (!string.IsNullOrWhiteSpace(animMeta)) section["anim_meta"] = animMeta;
-        if (extraPayload is null) return section;
-
-        foreach (var (key, value) in extraPayload)
-            if (!string.Equals(key, "esml", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(key, "skillId", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(key, "cloudSkill", StringComparison.OrdinalIgnoreCase) &&
-                !section.ContainsKey(key))
-                section[key] = value;
-
-        return section;
-    }
-
-    private static bool TryBuildPersonalReportNewsSections(
-        JiboInteractionDecision newsDecision,
-        IDictionary<string, object?>? newsSkillPayload,
-        out string spokenNews,
-        out List<IDictionary<string, object?>> sequenceSections)
-    {
-        spokenNews = string.Empty;
-        sequenceSections = [];
-
-        var headlineTitles = ExtractNewsHeadlineTitles(newsSkillPayload);
-        if (headlineTitles.Count > 0)
-        {
-            // Pegasus: NewsIntro with news-intro anim, then one NewsHeadline MIM per story.
-            var leadIn = "Here's today's news.";
-            var spokenParts = new List<string> { leadIn };
-            var newsHold = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["hold_timeout"] = 6
-            };
-            sequenceSections.Add(BuildReportSequenceSection(
-                "news_intro",
-                leadIn,
-                "news",
-                "news-intro, no-eye-end",
-                newsHold));
-
-            // The news decision's own headline sections carry each story's photo and category.
-            var newsHeadlineSections = (newsSkillPayload!.TryGetValue("news_sections", out var rawSections)
-                    ? rawSections as IEnumerable<IDictionary<string, object?>>
-                    : null)?
-                .Where(static section => string.Equals(section.TryGetValue("kind", out var kind) ? kind?.ToString() : null,
-                    "news_headline", StringComparison.OrdinalIgnoreCase))
-                .ToList() ?? [];
-            foreach (var title in headlineTitles)
-            {
-                var headlineText = title.EndsWith(".", StringComparison.Ordinal) ? title : $"{title}.";
-                spokenParts.Add(headlineText);
-                var headlineExtras = new Dictionary<string, object?>(newsHold, StringComparer.OrdinalIgnoreCase);
-                var match = newsHeadlineSections.FirstOrDefault(section =>
-                    string.Equals(section.TryGetValue("text", out var text) ? text?.ToString() : null, headlineText,
-                        StringComparison.Ordinal));
-                if (match is not null)
-                    foreach (var (key, value) in match)
-                        if (key.StartsWith("news_", StringComparison.OrdinalIgnoreCase)) headlineExtras[key] = value;
-                sequenceSections.Add(BuildReportSequenceSection(
-                    "news_headline",
-                    headlineText,
-                    "news",
-                    "news-stinger",
-                    headlineExtras));
-            }
-
-            spokenNews = string.Join(" ", spokenParts);
-            return true;
-        }
-
-        if (string.IsNullOrWhiteSpace(newsDecision.ReplyText)) return false;
-
-        var newsText = newsDecision.ReplyText.Trim();
-        spokenNews = newsText;
-        sequenceSections.Add(BuildReportSequenceSection(
-            "news",
-            newsText,
-            "news",
-            "news-stinger",
-            newsSkillPayload));
-        return true;
-    }
-
-    private static IReadOnlyList<string> ExtractNewsHeadlineTitles(IDictionary<string, object?>? newsSkillPayload)
-    {
-        if (newsSkillPayload is null ||
-            !newsSkillPayload.TryGetValue("news_headlines", out var raw) ||
-            raw is null)
-            return [];
-
-        var titles = new List<string>();
-        if (raw is IEnumerable<object?> objectItems)
-        {
-            foreach (var item in objectItems)
-            {
-                if (item is IDictionary<string, object?> dict &&
-                    dict.TryGetValue("title", out var titleObj) &&
-                    titleObj is string title &&
-                    !string.IsNullOrWhiteSpace(title))
-                    titles.Add(title.Trim());
-                else if (item is IReadOnlyDictionary<string, object?> readOnlyDict &&
-                         readOnlyDict.TryGetValue("title", out var readOnlyTitle) &&
-                         readOnlyTitle is string readOnlyTitleText &&
-                         !string.IsNullOrWhiteSpace(readOnlyTitleText))
-                    titles.Add(readOnlyTitleText.Trim());
-            }
-
-            return titles;
-        }
-
-        if (raw is System.Collections.IEnumerable enumerable)
-            foreach (var item in enumerable)
-            {
-                if (item is IDictionary<string, object?> dict &&
-                    dict.TryGetValue("title", out var titleObj) &&
-                    titleObj is string title &&
-                    !string.IsNullOrWhiteSpace(title))
-                    titles.Add(title.Trim());
-            }
-
-        return titles;
-    }
+    private static IDictionary<string, object?> BuildReportSequenceSection(string kind, string text) =>
+        new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["kind"] = kind, ["text"] = text };
 
     private static IDictionary<string, object?> BuildPersonalReportSkillPayload(
         string reportText,
@@ -614,42 +443,6 @@ internal static partial class PersonalReportOrchestrator
                 !string.Equals(key, "prompt_sub_category", StringComparison.OrdinalIgnoreCase) &&
                 !payload.ContainsKey(key))
                 payload[key] = value;
-    }
-
-    private static string ChoosePersonalReportOutroTemplate(
-        IReadOnlyList<string> templates,
-        PersonalReportServiceToggles toggles)
-    {
-        const string configuredFallback =
-            "That wraps up your report for the day. Hope you have a good one.";
-        const string unconfiguredFallback =
-            "And that's the report. Next time I can make it more personal in the Jibo app.";
-
-        var isConfigured = toggles.WeatherEnabled ||
-                           toggles.CalendarEnabled ||
-                           toggles.CommuteEnabled ||
-                           toggles.NewsEnabled;
-        var filtered = templates
-            .Where(static template => !string.IsNullOrWhiteSpace(template) &&
-                                      !template.Contains("${dt.", StringComparison.OrdinalIgnoreCase))
-            .Where(template => isConfigured
-                ? !IsUnconfiguredOutroTemplate(template)
-                : IsUnconfiguredOutroTemplate(template))
-            .ToArray();
-
-        if (filtered.Length == 0)
-            return isConfigured ? configuredFallback : unconfiguredFallback;
-
-        return ChoosePersonalReportTemplate(filtered, isConfigured ? configuredFallback : unconfiguredFallback);
-    }
-
-    private static bool IsUnconfiguredOutroTemplate(string template)
-    {
-        return template.Contains("Jibo app", StringComparison.OrdinalIgnoreCase) ||
-               template.Contains("Loop tab", StringComparison.OrdinalIgnoreCase) ||
-               template.Contains("set that up", StringComparison.OrdinalIgnoreCase) ||
-               template.Contains("set <pitch", StringComparison.OrdinalIgnoreCase) ||
-               template.Contains("more personalized report", StringComparison.OrdinalIgnoreCase);
     }
 
     private static JiboInteractionDecision BuildNoInputDecision(
@@ -874,14 +667,6 @@ internal static partial class PersonalReportOrchestrator
             string.Equals(loweredTranscript, phrase, StringComparison.Ordinal) ||
             loweredTranscript.StartsWith($"{phrase} ", StringComparison.Ordinal) ||
             loweredTranscript.Contains($" {phrase}", StringComparison.Ordinal));
-    }
-
-    private static bool IsWeatherErrorReply(string replyText)
-    {
-        if (string.IsNullOrWhiteSpace(replyText)) return false;
-
-        return replyText.Contains("couldn't fetch the weather", StringComparison.OrdinalIgnoreCase) ||
-               replyText.Contains("weather service is connected", StringComparison.OrdinalIgnoreCase);
     }
 
     private static PersonalReportServiceToggles ReadServiceToggles(TurnContext turn)
@@ -1132,42 +917,6 @@ internal static partial class PersonalReportOrchestrator
         if (words.Length > 4) return null;
 
         return words.Any(static word => word.Any(char.IsDigit)) ? null : cleaned;
-    }
-
-    private static string ChoosePersonalReportTemplate(
-        IReadOnlyList<string> templates,
-        string fallback)
-    {
-        var usableTemplates = templates
-            .Where(static template => !string.IsNullOrWhiteSpace(template) &&
-                                      !template.Contains("${dt.", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-
-        if (usableTemplates.Length == 0) return fallback;
-
-        var speakerAwareTemplate = usableTemplates.FirstOrDefault(static template =>
-            template.Contains("${speaker}", StringComparison.OrdinalIgnoreCase));
-        return ChooseShortestTemplate(speakerAwareTemplate is not null ? [speakerAwareTemplate] : usableTemplates)
-               ?? fallback;
-    }
-
-    private static string RenderPersonalReportTemplate(string template, string userName)
-    {
-        return template
-            .Replace("${speaker}", userName, StringComparison.OrdinalIgnoreCase)
-            .Replace("${speaker}'s", $"{userName}'s", StringComparison.OrdinalIgnoreCase)
-            .Replace("  ", " ", StringComparison.Ordinal)
-            .Trim();
-    }
-
-    private static string? ChooseShortestTemplate(IEnumerable<string> templates)
-    {
-        var selected = templates
-            .Where(static template => !string.IsNullOrWhiteSpace(template))
-            .OrderBy(static template => template.Length)
-            .FirstOrDefault();
-
-        return selected;
     }
 
     private static string EscapeForEsml(string value)

@@ -87,11 +87,11 @@ public sealed partial class JiboInteractionService
                 };
                 // Existing providers read the same client-entity interface as robot NLU.
                 turn.Attributes["clientEntities"] = parsed.Entities.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "");
-                return await PersonalReportOrchestrator.TryBuildDecisionAsync(turn, mapped, transcript.ToLowerInvariant(), catalog,
-                    BuildWeatherReportDecisionAsync, BuildCalendarReportDecisionAsync, BuildCommuteReportDecisionAsync,
-                    (context, ct) => BuildNewsDecisionAsync(context, transcript, catalog, ct, includeOutro: false), cancellationToken)
+                return await PersonalReportOrchestrator.TryBuildDecisionAsync(turn, mapped, transcript.ToLowerInvariant(), randomizer,
+                    TryResolveReferenceLocalTime(turn), BuildWeatherReportSectionAsync, BuildCalendarReportDecisionAsync, BuildCommuteReportSectionAsync,
+                    (context, ct) => BuildNewsDecisionAsync(context, transcript, ct, includeOutro: false), cancellationToken)
                     ?? (mapped == "weather" ? await BuildWeatherReportDecisionAsync(turn, transcript, cancellationToken)
-                        : mapped == "news" ? await BuildNewsDecisionAsync(turn, transcript, catalog, cancellationToken)
+                        : mapped == "news" ? await BuildNewsDecisionAsync(turn, transcript, cancellationToken)
                         : mapped == "calendar" ? await BuildCalendarDecisionAsync(turn, cancellationToken, standalone: true)
                         : mapped == "commute" ? await BuildCommuteReportDecisionAsync(turn, cancellationToken)
                         : new JiboInteractionDecision(mapped, "I couldn't get your personal report right now."));

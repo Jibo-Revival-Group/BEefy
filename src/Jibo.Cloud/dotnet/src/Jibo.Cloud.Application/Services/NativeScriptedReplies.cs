@@ -50,8 +50,8 @@ internal static class NativeScriptedReplies
         catch (JsonException) { /* An absent or malformed runtime context cannot prevent a generic response. */ }
         context = context with { Emotion = values.GetValueOrDefault("jibo.emotion")
             ?? NativeConversationValue.Read(turn.Attributes, ChitchatStateMachine.EmotionMetadataKey)?.ToString() };
-        var choices = new List<(string Esml, string? PromptId, string? Rule)>();
-        var partial = new List<(string Esml, string? PromptId, string? Rule)>();
+        var choices = new List<(string Esml, string? PromptId, string? Rule, double Weight)>();
+        var partial = new List<(string Esml, string? PromptId, string? Rule, double Weight)>();
         void Collect()
         {
             foreach (var prompt in document.GetProperty("prompts").EnumerateArray())
@@ -69,7 +69,7 @@ internal static class NativeScriptedReplies
                     unresolved = true; return "";
                 });
                 (unresolved ? partial : choices).Add((esml, prompt.TryGetProperty("prompt_id", out var promptId) ? promptId.GetString() : null,
-                    document.TryGetProperty("rule_name", out var rule) ? rule.GetString() : null));
+                    document.TryGetProperty("rule_name", out var rule) ? rule.GetString() : null, PromptWeight(prompt)));
             }
         }
         Collect();
@@ -91,21 +91,58 @@ internal static class NativeScriptedReplies
             using var fallback = JsonDocument.Parse("{\"mim\":\"CC_Fallback\"}");
             return Build(entry with { Memo = fallback.RootElement.Clone() }, parsed, turn, catalog, randomizer, speaker, localTime);
         }
-        var selected = randomizer.Choose(choices);
+        var selected = randomizer.ChooseWeighted(choices, choice => choice.Weight);
         var reply = WebUtility.HtmlDecode(Regex.Replace(selected.Esml, "<[^>]*>", " ")).Trim();
         // Some performances contain animation only. Keep a non-empty speak action so the ESML reaches Nimbus.
         if (reply.Length == 0) reply = " ";
-        // Jibojis have a fixed length, so the robot finds none that fits around the wrapped words and plays nothing:
-        // play the jiboji ("milk-and-cookies": Jibo dips the cookie) and then the words.
-        var playable = JibojiAroundWords.Replace(selected.Esml, "<anim$1/>$2");
         var payload = new Dictionary<string, object?>
         {
             ["skillId"] = "chitchat-skill", ["nativeCloudDialog"] = true, ["mim_id"] = id, ["prompt_id"] = selected.PromptId,
-            ["esml"] = playable.StartsWith("<speak", StringComparison.Ordinal) ? playable : "<speak>" + playable + "</speak>"
+            ["esml"] = Playable(selected.Esml)
         };
         var updates = ScriptedResponseDecisionBuilder.BuildScriptedResponseContextUpdates();
         if (document.TryGetProperty("mim_type", out var type) && type.GetString() == "question" && !string.IsNullOrWhiteSpace(selected.Rule))
             payload["listen_contexts"] = new[] { selected.Rule! };
         return new(parsed.Intent, reply, "chitchat-skill", payload, updates);
     }
+
+    // Every fixed original chitchat line by its words alone, with the animations, pauses and sounds it was written with.
+    private static readonly Lazy<IReadOnlyDictionary<string, (string MimId, string? PromptId, string Esml)>> LinesByWords = new(() =>
+    {
+        var lines = new Dictionary<string, (string, string?, string)>(StringComparer.Ordinal);
+        foreach (var (id, mim) in Mims.Value.OrderBy(p => p.Key, StringComparer.Ordinal))
+            foreach (var prompt in mim.GetProperty("prompts").EnumerateArray())
+                if (prompt.GetProperty("prompt").GetString() is { } esml && esml.Contains('<') && !esml.Contains("${", StringComparison.Ordinal) && Words(esml) is { Length: > 0 } words)
+                    lines.TryAdd(words, (id, prompt.TryGetProperty("prompt_id", out var promptId) ? promptId.GetString() : null, esml));
+        return lines;
+    });
+
+    private static string Words(string text) =>
+        Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(text, "<[^>]*>", " ")).ToLowerInvariant().Replace("'", "", StringComparison.Ordinal), "[^a-z0-9]+", " ").Trim();
+
+    /// <summary>
+    /// 5x1's own matchers speak many original lines as bare words ("I can wink." without the wink): gives such a line
+    /// its original performance back.
+    /// </summary>
+    internal static JiboInteractionDecision WithOriginalPerformance(JiboInteractionDecision decision)
+    {
+        if (decision.SkillName is not (null or "chitchat-skill" or "@be/joke") || decision.SkillPayload?.ContainsKey("esml") == true ||
+            decision.SkillPayload?.ContainsKey("cloudResponseMode") == true ||
+            !LinesByWords.Value.TryGetValue(Words(decision.ReplyText), out var line)) return decision;
+        var payload = new Dictionary<string, object?>(decision.SkillPayload ?? new Dictionary<string, object?>(), StringComparer.OrdinalIgnoreCase)
+        {
+            ["esml"] = Playable(line.Esml)
+        };
+        payload.TryAdd("mim_id", line.MimId);
+        payload.TryAdd("prompt_id", line.PromptId);
+        return decision with { SkillName = decision.SkillName ?? "chitchat-skill", SkillPayload = payload };
+    }
+
+    // Jibojis have a fixed length, so the robot finds none that fits around the wrapped words and plays nothing:
+    // play the jiboji ("milk-and-cookies": Jibo dips the cookie) and then the words.
+    private static string Playable(string esml) =>
+        JibojiAroundWords.Replace(esml, "<anim$1/>$2") is var playable && playable.StartsWith("<speak", StringComparison.Ordinal) ? playable : $"<speak>{playable}</speak>";
+
+    internal static double PromptWeight(JsonElement prompt) =>
+        prompt.TryGetProperty("weight", out var weight) && weight.ValueKind == JsonValueKind.Number ? weight.GetDouble() : 1;
 }

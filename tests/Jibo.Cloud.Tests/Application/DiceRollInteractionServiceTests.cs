@@ -10,19 +10,21 @@ public sealed class DiceRollInteractionServiceTests
     [Fact]
     public async Task BuildDecisionAsync_D6Roll_IncludesEsmlPayload()
     {
-        var service = CreateService(new FixedIndexRandomizer(3));
+        var service = CreateService(new FixedIndexRandomizer(0));
 
         var decision = await service.BuildDecisionAsync(new TurnContext
         {
             RawTranscript = "hey jibo roll a dice",
             NormalizedTranscript = "hey jibo roll a dice"
         });
+        var two = await service.BuildDecisionAsync(new TurnContext { RawTranscript = "roll the dice", NormalizedTranscript = "roll the dice" });
 
         Assert.Equal("roll_dice", decision.IntentName);
-        Assert.Equal("It landed on 4.", decision.ReplyText);
+        Assert.Matches("^[1-6]\\.$", decision.ReplyText); // the original line for a die
         Assert.Equal("chitchat-skill", decision.SkillName);
         Assert.NotNull(decision.SkillPayload);
-        Assert.Contains("roll-die-4", decision.SkillPayload!["esml"]?.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"roll-die-{decision.ReplyText[0]}", decision.SkillPayload!["esml"]?.ToString(), StringComparison.Ordinal);
+        Assert.Equal("RA_JBO_RollTwoDice", two.SkillPayload!["mim_id"]);
         Assert.Equal("RA_JBO_RollOneDie", decision.SkillPayload["mim_id"]);
     }
 

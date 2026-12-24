@@ -150,13 +150,11 @@ public sealed partial class JiboInteractionService
         string intentName,
         CancellationToken cancellationToken)
     {
+        var transcript = turn.NormalizedTranscript ?? turn.RawTranscript;
         if (cloudStateStore is null)
-            return new JiboInteractionDecision(
-                intentName,
-                "Home Assistant control is not available on this server right now.");
+            return await OrOriginalLineAsync("Home Assistant control is not available on this server right now.");
 
         var (deviceId, friendlyId) = JiboIdentityResolver.Resolve(turn, cloudStateStore);
-        var transcript = turn.NormalizedTranscript ?? turn.RawTranscript;
         HomeAssistantClimateCommandParser.TryParse(transcript, out var climateCommand);
 
         if (climateCommand.Scope == HomeAssistantClimateCommandParser.ClimateScope.Named &&
@@ -184,9 +182,7 @@ public sealed partial class JiboInteractionService
             cancellationToken);
 
         if (result is null)
-            return new JiboInteractionDecision(
-                intentName,
-                "I couldn't reach Home Assistant just now.");
+            return await OrOriginalLineAsync("I couldn't reach Home Assistant just now.");
 
         if (result.NeedsClarification &&
             result.Candidates is { Count: > 0 } &&
@@ -214,9 +210,7 @@ public sealed partial class JiboInteractionService
         }
 
         if (result.IsNotFound)
-            return new JiboInteractionDecision(
-                intentName,
-                "I couldn't find a thermostat near me.");
+            return await OrOriginalLineAsync("I couldn't find a thermostat near me.");
 
         if (!result.IsOk)
             return new JiboInteractionDecision(
@@ -229,6 +223,18 @@ public sealed partial class JiboInteractionService
             return BuildGetTemperatureDecision(intentName, climateCommand, result);
 
         return BuildOptimisticClimateDecision(intentName, climateCommand);
+
+        // "I'm cold" with no thermostat to turn up is just talk: Jibo's own answer, not a Home Assistant error.
+        async Task<JiboInteractionDecision> OrOriginalLineAsync(string problem)
+        {
+            var parsed = NativeGrammar.Instance.Parse((transcript ?? "").ToLowerInvariant(), ["launch"], []);
+            var entry = parsed is null ? null : NativeCommandRegistry.Instance.Resolve(parsed);
+            return intentName is "ha_climate_cool_down" or "ha_climate_warm_up" && IsScriptedChitchatMim(entry) &&
+                   !entry!.Memo.GetProperty("mim").GetString()!.StartsWith("RA_", StringComparison.Ordinal) // requests ("turn up the heat")
+                ? NativeScriptedReplies.Build(entry, parsed!, turn, await contentCache.GetCatalogAsync(cancellationToken), randomizer,
+                    ResolvePreferredGreetingName(turn, ResolveGreetingPresenceProfile(turn)), TryResolveReferenceLocalTime(turn))
+                : new JiboInteractionDecision(intentName, problem);
+        }
     }
 
     private async Task<JiboInteractionDecision> BuildHaClimateClarifyDecisionAsync(

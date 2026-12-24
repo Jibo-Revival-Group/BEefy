@@ -122,7 +122,7 @@ public sealed class TomTomCommuteTests
         {
             RawTranscript = "how is my commute", NormalizedTranscript = "how is my commute", DeviceId = Robot
         });
-        Assert.Contains("Your walk to work should take about 26 minutes.", decision.ReplyText);
+        Assert.Contains("It should take about 26 minutes to walk to work if you leave now.", decision.ReplyText);
         Assert.DoesNotContain("ransit", decision.ReplyText);
     }
 

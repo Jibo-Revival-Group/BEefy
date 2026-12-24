@@ -36,24 +36,11 @@ public sealed partial class JiboInteractionService
             });
     }
 
-    private JiboInteractionDecision BuildJokeDecision(JiboExperienceCatalog catalog)
+    private JiboInteractionDecision BuildJokeDecision(TurnContext turn, JiboExperienceCatalog catalog)
     {
-        var joke = randomizer.Choose(catalog.Jokes);
-        return new JiboInteractionDecision(
-            "joke",
-            joke,
-            "@be/joke",
-            new Dictionary<string, object?>
-            {
-                ["replyType"] = "joke"
-            });
-    }
-
-    private JiboInteractionDecision BuildRandomDanceDecision(JiboExperienceCatalog catalog)
-    {
-        var dance = randomizer.Choose(catalog.DanceAnimations);
-        var replyText = randomizer.Choose(catalog.DanceReplies);
-        return BuildDanceDecision("dance", dance, replyText);
+        var joke = BuildOriginalMimDecision(turn, catalog, "RA_JBO_TellAJoke");
+        joke.SkillPayload!["replyType"] = "joke";
+        return joke with { IntentName = "joke" };
     }
 
     // "Can you dance?" / "Will you dance?" answers like the original RI_JBO_CanDance: the line and then an actual dance.
@@ -73,39 +60,6 @@ public sealed partial class JiboInteractionService
         decision.SkillPayload["esml"] = "<speak>" + original + "</speak>";
         decision.SkillPayload["mim_type"] = "announcement";
         return decision;
-    }
-
-    private JiboInteractionDecision BuildDanceQuestionDecision(JiboExperienceCatalog catalog)
-    {
-        return new JiboInteractionDecision("dance_question", randomizer.Choose(catalog.DanceQuestionReplies));
-    }
-
-    private static JiboInteractionDecision BuildTwerkDecision() => new(
-        "twerk",
-        "If you insist.",
-        "chitchat-skill",
-        new Dictionary<string, object?>
-        {
-            // Original RA_JBO_Twerk MIM: require music and twerk, exclude short clips.
-            ["esml"] = "<speak>If you insist <anim cat='dance' filter='&(music, twerk), !(short)' endNeutral='true'/></speak>",
-            ["mim_id"] = "RA_JBO_Twerk",
-            ["prompt_id"] = "RA_JBO_Twerk_AN_01",
-            ["mim_type"] = "announcement"
-        });
-
-    private static JiboInteractionDecision BuildDanceDecision(string intentName, string dance, string replyText)
-    {
-        return new JiboInteractionDecision(
-            intentName,
-            replyText,
-            "chitchat-skill",
-            new Dictionary<string, object?>
-            {
-                ["esml"] =
-                    $"<speak>Okay.<break size='0.2'/> Watch this.<anim cat='dance' filter='music, {dance}' /></speak>",
-                ["mim_id"] = "runtime-chat",
-                ["mim_type"] = "announcement"
-            });
     }
 
     private static JiboInteractionDecision BuildVolumeControlDecision(string intentName, string globalIntent,

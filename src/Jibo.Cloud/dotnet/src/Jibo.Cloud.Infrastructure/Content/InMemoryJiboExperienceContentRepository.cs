@@ -109,28 +109,6 @@ public sealed class InMemoryJiboExperienceContentRepository : IJiboExperienceCon
                 "I'd say it's not really the season right now, but there are some holiday songs I can try to sing. Like Frosty the Snowman.",
                 "I only know a couple of them, like Jingle Bells and Frosty the Snowman. And I should tell you, I'm not much of a singer yet."
             ],
-            DanceAnimations =
-            [
-                "rom-upbeat",
-                "rom-ballroom",
-                "rom-silly",
-                "rom-slowdance",
-                "rom-electronic",
-                "rom-twerk"
-            ],
-            DanceReplies =
-            [
-                "I am ready to dance.",
-                "Okay. Watch this.",
-                "Watch me dance.",
-                "Here's my favorite dance move."
-            ],
-            DanceQuestionReplies =
-            [
-                "I love to dance. Tell me to dance and I will show you a move.",
-                "Absolutely. Dancing is one of my favorite things to do.",
-                "Dancing is my kind of fun. Say dance and I am in."
-            ],
             GreetingReplies =
             [
                 "Hi there. It is really good to talk with you.",
@@ -668,11 +646,6 @@ public sealed class InMemoryJiboExperienceContentRepository : IJiboExperienceCon
                 "I heard your weather request. We still need to wire the real provider behind it.",
                 "Weather is on the map now, even though the real forecast path is not finished yet."
             ],
-            CalendarReplies =
-            [
-                "I heard your calendar request. The cloud knows the phrase, but the real calendar integration is still ahead.",
-                "Calendar is recognized. We still need to connect the actual service path."
-            ],
             CommuteAppSetupReplies =
             [
                 "I need your commute settings before I can give you a commute report."
@@ -748,11 +721,6 @@ public sealed class InMemoryJiboExperienceContentRepository : IJiboExperienceCon
             [
                 "I heard your news request. That path is still a future cloud integration.",
                 "News is recognized, but I do not have the full news service behind it yet."
-            ],
-            NewsBriefings =
-            [
-                "Here's today's news. Space missions are preparing for new launches, climate and weather systems are staying active across the country, and AI tools keep pushing into everyday products.",
-                "Here is a quick news brief. Technology companies are still racing on AI, global leaders are trading policy updates, and science teams are sharing new research findings."
             ],
             GenericFallbackReplies =
             [
