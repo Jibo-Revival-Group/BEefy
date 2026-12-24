@@ -3501,6 +3501,30 @@ public sealed class JiboWebSocketServiceTests
         Assert.Contains("old", esml, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Pegasus offered no personal report for 7 hours after any part of one; other answers may lead to a surprise.
+    [Theory]
+    [InlineData("what's the weather", true)]
+    [InlineData("what's the news", true)]
+    [InlineData("personal report", true)]
+    [InlineData("tell me a joke", false)]
+    public async Task ClientAsr_ReportAnswers_AreNotFollowedByASurprise(string text, bool skip)
+    {
+        IReadOnlyList<WebSocketReply> replies = [];
+        foreach (var message in new[]
+                 {
+                     """{"type":"LISTEN","transID":"trans-skip","data":{"hotphrase":true,"rules":["launch"]}}""",
+                     """{"type":"CONTEXT","transID":"trans-skip","data":{}}""",
+                     $$$"""{"type":"CLIENT_ASR","transID":"trans-skip","data":{"text":"{{{text}}}"}}"""
+                 })
+            replies = await _service.HandleMessageAsync(new WebSocketMessageEnvelope
+            {
+                HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Token = "hub-skip-surprises", Text = message
+            });
+
+        using var listen = JsonDocument.Parse(replies[0].Text!);
+        Assert.Equal(skip, listen.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises").GetBoolean());
+    }
+
     [Fact]
     public async Task ClientAsr_HotphraseNimbusContext_FavoriteColor_SpeaksThroughNimbus()
     {

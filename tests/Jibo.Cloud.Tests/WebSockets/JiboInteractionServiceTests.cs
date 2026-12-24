@@ -520,11 +520,14 @@ public sealed class JiboInteractionServiceTests
     }
 
     // The robot sends no looperID for a face it doesn't recognise, and its greetings skill then greets without a name.
-    [Fact]
-    public async Task BuildDecisionAsync_TriggerFromAnUnrecognisedFace_StillGreets()
+    [Theory]
+    [InlineData("robot-1", "proactive_greeting")]
+    [InlineData(null, "trigger_ignored")] // no id to count the two hours by
+    public async Task BuildDecisionAsync_TriggerFromAnUnrecognisedFace_StillGreets(string? robot, string expected)
     {
         var decision = await CreateService().BuildDecisionAsync(new TurnContext
         {
+            DeviceId = robot,
             Attributes = new Dictionary<string, object?>
             {
                 ["messageType"] = "TRIGGER",
@@ -533,7 +536,7 @@ public sealed class JiboInteractionServiceTests
             }
         });
 
-        Assert.Equal(("proactive_greeting", "@be/greetings"), (decision.IntentName, decision.SkillName));
+        Assert.Equal(expected, decision.IntentName);
     }
 
     private sealed class GreetedRobot(string robot, DateTimeOffset at) : IConversationHistory

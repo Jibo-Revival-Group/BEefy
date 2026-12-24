@@ -310,7 +310,9 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 cloudSkill = string.IsNullOrWhiteSpace(cloudSkill) ? "chitchat-skill" : cloudSkill,
                 // Pegasus offered no personal report within 7 hours of any report-skill launch; the robot's own
                 // offer only knows about full reports.
-                skipSurprises = isReportSkillLaunch
+                skipSurprises = isReportSkillLaunch || plan.IntentName is "weather" or "news" or "calendar" ||
+                                plan.IntentName?.StartsWith("commute", StringComparison.Ordinal) == true ||
+                                plan.IntentName?.StartsWith("personal_report", StringComparison.Ordinal) == true
             };
         }
         else if (isStopCommand || isUnmatchedLaunch || (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))

@@ -236,6 +236,9 @@ public sealed partial class JiboInteractionService
     {
         if (string.Equals(triggerSource, "SURPRISE", StringComparison.OrdinalIgnoreCase)) return false;
 
+        // Neither the robot nor the face is known: nothing could count the two hours, so he'd greet them every time.
+        if (string.IsNullOrWhiteSpace(turn.DeviceId) && string.IsNullOrWhiteSpace(presence.PrimaryPersonId)) return false;
+
         // greetings_manifest.json GreetingsLaunchLast2Hours: no greeting of any kind on this robot, whoever it was for.
         // Some robots send no id; for those only the greeted person's own history below counts.
         if (!string.IsNullOrWhiteSpace(turn.DeviceId) &&
