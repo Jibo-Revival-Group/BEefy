@@ -67,6 +67,22 @@ public static class MisheardCommands
         (Rx(@"^(?:what's |what is |how's )?the temperature outside$"), "what's the temperature outside"),
         // asking for the skills list opens the menu that lists them
         (Rx(@"^(?:show me|open|what are) (?:your|my|the|all) skills$|^(?:what skills do you have|open skills)$"), "open the menu"),
+        (Rx(@"^show me your skill(?: list)?$|^show me the menu$|^go home$"), "open the menu"),
+        // "play my report" was a song search
+        (Rx(@"^(?:(?:can|could) you )?(?:play|read|read me|give me|tell me) my (?:(?:personal|daily|morning) )?(?:report|briefing)$"), "personal report"),
+        // "what time is it supposed to rain" told the time
+        (Rx(@"^(?:what time|when) (?:is it (?:supposed|going) to|is it gonna|will it) (?<what>rain|snow)(?<rest> .+)?$"), "is it going to ${what}${rest}"),
+        (Rx(@"^(?:what's|what is) the temp(?:erature)?(?: right now| now| today)?$|^how (?:cold|hot|warm) is it (?:outside|out|today)(?: right now| today)?$"),
+            "what's the temperature outside"),
+        (Rx(@"^is your (?:software|system) up to date$"), "check for updates"),
+        // An alarm some time from now is a timer; the alarm parser only takes clock times.
+        (Rx(@"^set (?:an |the )?alarm (?:in|for) (?<time>.+ (?:second|minute|hour)s?)(?: from now)?$"), "set a timer for ${time}"),
+        (Rx(@"^(?:(?:can|could) you )?(?:turn|set) (?:up )?(?:the|your) volume (?:up )?to (?:the )?(?:max|maximum|full)$"), "set volume to ten"),
+        (Rx(@"^toss (?:the|a) coin$"), "flip a coin"),
+        (Rx(@"^roll (?:a d|ad|d) (?<sides>[a-z]+)$"), "roll a ${sides} sided die"),
+        // The search takes the question itself.
+        (Rx(@"^(?:(?:can|could) you )?(?:search|look up(?: on)?|look on) the (?:internet|web) (?:for )?(?<question>(?:who|what|when|where|why|how)\b.+)$"), "${question}"),
+        (Rx(@"^(?:(?:can|could) you )?(?:search|look up(?: on)?|look on) the (?:internet|web) (?:for )?(?<subject>(?!for$).+)$"), "look up ${subject}"),
         // cut off at the end
         (Rx(@"^slee$"), "sleep"),
         (Rx(@"^go to sle\w*$"), "go to sleep"),

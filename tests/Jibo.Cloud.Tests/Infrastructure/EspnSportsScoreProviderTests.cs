@@ -64,6 +64,8 @@ public sealed class EspnSportsScoreProviderTests
 
     [Theory]
     [InlineData("are the red sox's playing tonight", "The Red Sox don't play today. Their next game is Saturday, February 20 against the Rays.")]
+    [InlineData("is there an nhl game tonight", "There is 1 NHL game tonight. The Penguins and the Kings at 9 PM.")]
+    [InlineData("what football game is tonight", "There are no NFL games tonight.")]
     [InlineData("did the red sox win", "The Red Sox lost to the Yankees 9 to 2 on Wednesday, September 30.")]
     [InlineData("did the pittsburgh penguins have a game tonight", "Yes, the Penguins play the Kings tonight at 9 PM.")]
     [InlineData("did the penguins play tonight", "Yes, the Penguins play the Kings tonight at 9 PM.")]

@@ -56,6 +56,8 @@ public sealed partial class JiboInteractionService
             return new("skill_listen", string.Empty);
         }
         if (parsed.Intent == "whoIsPerson" && transcript.Trim().Equals("who is jibo", StringComparison.OrdinalIgnoreCase)) return null;
+        // "you just showed me a picture of a pig" is a remark, not a request to take one.
+        if (parsed.Intent == "createOnePhoto" && transcript.Contains("showed", StringComparison.OrdinalIgnoreCase)) return null;
         if (parsed.Intent == "askForTime" && IsTimeElsewhereQuestion(transcript.ToLowerInvariant())) return null;
         var entry = NativeCommandRegistry.Instance.Resolve(parsed);
         // As in the original chitchat, only scripted-response MIMs answer directly; emotion MIMs stay on the mood route.

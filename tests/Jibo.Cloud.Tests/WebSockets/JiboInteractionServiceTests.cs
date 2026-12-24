@@ -6541,6 +6541,40 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal(images.Url, view.GetProperty("componentConfigs")[0].GetProperty("assets")[0].GetProperty("src").GetString());
     }
 
+    // Prod questions from December 2026 that got the wrong answer or "I don't understand".
+    [Theory]
+    [InlineData("show me a train", "image_search")]
+    [InlineData("show me a snow globe", "requestShowImage")]
+    [InlineData("show me the front door", "not_understood")]
+    [InlineData("read my messages", "read_messages")]
+    [InlineData("give me a random number between one and ten", "random_number")]
+    [InlineData("pick a number one through ten", "random_number")]
+    [InlineData("pick a number from ten to twenty", "random_number")]
+    [InlineData("pick a number", "random_number")]
+    [InlineData("you just showed me a picture of a pig", "not_understood")]
+    [InlineData("take a picture", "snapshot")]
+    [InlineData("play my personal report", "personal_report_opt_in")]
+    [InlineData("what time is it supposed to rain", "weather")]
+    [InlineData("what's the temperature", "weather")]
+    [InlineData("how cold is it outside", "weather")]
+    [InlineData("is your software up to date", "updates")]
+    [InlineData("set an alarm in five minutes", "timer_value")]
+    [InlineData("turn the volume to maximum", "volume_to_value")]
+    [InlineData("roll a d twenty", "roll_dice")]
+    [InlineData("go home", "launchMainMenu")]
+    [InlineData("show me your skill list", "launchMainMenu")]
+    [InlineData("toss the coin", "requestFlipCoin")]
+    public async Task BuildDecisionAsync_ProdMisses_GetTheRightAnswer(string transcript, string intent)
+    {
+        var service = new JiboInteractionService(new JiboExperienceContentCache(new InMemoryJiboExperienceContentRepository()),
+            new FirstItemRandomizer(), new InMemoryPersonalMemoryStore(), imageSearchProvider: new RecordingImageSearch());
+
+        var decision = await service.BuildDecisionAsync(new TurnContext { RawTranscript = transcript, NormalizedTranscript = transcript });
+
+        Assert.Equal(intent, decision.IntentName);
+        if (transcript.Contains("ten to twenty")) Assert.Equal("10.", decision.ReplyText);
+    }
+
     [Fact]
     public async Task BuildDecisionAsync_ShowMeAPictureOf_NothingFound_SaysSo()
     {

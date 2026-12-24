@@ -38,7 +38,7 @@ public sealed class EspnSportsScoreProvider(HttpClient httpClient, ILogger<EspnS
             .Where(t => Regex.IsMatch(text, " the (?:(?:last|latest|most recent|previous|next) )?(?:" + Regex.Escape(t.Location) + " )?" +
                                             Regex.Escape(t.Name) + "s? "))
             .ToList();
-        if (matches.Count == 0) return null;
+        if (matches.Count == 0) return await AnswerLeagueAsync(text, localNow, cancellationToken);
         // Same name in two leagues (Giants, Rangers, Kings...): the sport or city said wins, then in-season.
         if (matches.Count > 1)
         {
@@ -87,6 +87,35 @@ public sealed class EspnSportsScoreProvider(HttpClient httpClient, ILogger<EspnS
         {
             logger.LogWarning(exception, "ESPN lookup failed for {Team}.", matches[0].Name);
             return new SportsAnswer($"I couldn't get the {Title(matches[0].Name)} score right now. Try again in a bit.");
+        }
+    }
+
+    // "is there an nfl game tonight", "what football game is tonight": no team named, so list the league's games today.
+    private async Task<SportsAnswer?> AnswerLeagueAsync(string text, DateTimeOffset localNow, CancellationToken cancellationToken)
+    {
+        if (!Regex.IsMatch(text, " games? .*(?:tonight|today) ")) return null;
+        var league = Array.FindIndex(Leagues, l => text.Contains($" {l.Sport} ", StringComparison.Ordinal) ||
+                                                   text.Contains($" {l.Path.Split('/')[1]} ", StringComparison.Ordinal));
+        if (league < 0) return null;
+        var name = Leagues[league].Path.Split('/')[1].ToUpperInvariant();
+        try
+        {
+            using var doc = await GetAsync($"{Leagues[league].Path}/scoreboard?dates={localNow:yyyyMMdd}", cancellationToken);
+            var games = doc.RootElement.GetProperty("events").EnumerateArray()
+                .Select(e => (Start: DateTimeOffset.Parse(e.GetProperty("date").GetString()!, CultureInfo.InvariantCulture).ToOffset(localNow.Offset),
+                    Teams: e.GetProperty("competitions")[0].GetProperty("competitors").EnumerateArray()
+                        .Select(s => "the " + s.GetProperty("team").GetProperty("shortDisplayName").GetString()).ToArray()))
+                .Where(g => g.Start.Date == localNow.Date && (!text.Contains(" tonight ", StringComparison.Ordinal) || g.Start.Hour >= 17))
+                .OrderBy(g => g.Start).ToList();
+            var when = text.Contains(" tonight ", StringComparison.Ordinal) ? "tonight" : "today";
+            if (games.Count == 0) return new SportsAnswer($"There are no {name} games {when}.");
+            var listed = string.Join(". ", games.Take(3).Select(g => $"{Capitalize(string.Join(" and ", g.Teams))} at {Clock(g.Start)}"));
+            return new SportsAnswer($"There {(games.Count == 1 ? "is 1" : $"are {games.Count}")} {name} game{(games.Count == 1 ? "" : "s")} {when}. {listed}.");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "ESPN lookup failed for {League}.", name);
+            return new SportsAnswer($"I couldn't get the {name} games right now. Try again in a bit.");
         }
     }
 

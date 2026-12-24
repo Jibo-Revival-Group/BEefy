@@ -55,6 +55,9 @@ public sealed partial class JiboInteractionService
                 : $"I'm not sure where I am, so I can't find the closest {place}.");
         }
 
+        if (imageSearchProvider is not null && ShowMeThing.Match(lowered) is { Success: true } thing && thing.Groups["subject"].Value != "a trick")
+            return await BuildImageSearchDecisionAsync(thing.Groups["subject"].Value, cancellationToken);
+
         if (!isQuestion)
             return ChitchatStateMachine.BuildNotUnderstoodDecision(transcript);
 

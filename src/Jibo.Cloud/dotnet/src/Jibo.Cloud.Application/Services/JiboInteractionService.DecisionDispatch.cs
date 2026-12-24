@@ -20,6 +20,13 @@ public sealed partial class JiboInteractionService
     private static readonly Regex PictureRequest = new(
         @"^(?:hey jibo,?\s+)?(?:(?:can|could|would|will) you\s+|please\s+)?show (?:me|us) (?:a |an |some )?(?:picture|photo|photograph|image|pic)s? of (.+?)(?:,?\s+please)?[.?!]*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // "show me a train": only when nothing else answered, so "show me a snow globe" keeps its original animation.
+    private static readonly Regex ShowMeThing = new(@"^(?:please )?show (?:me|us) (?<subject>an? .+?)(?: please)?[.?!]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // The original gallery grammar took "read my messages" as a request for photos.
+    private static readonly Regex MessagesRequest = new(@"^(?:(?:can|could) you )?(?:read|check|show)(?: me)? (?:my|the) (?:text )?messages?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex RandomNumberRequest = new(
+        @"^(?:(?:can|could) you )?(?:please )?(?:pick|give me|tell me|choose|say) a (?:random )?number(?: (?:between |from )?(?<from>[a-z0-9-]+(?: [a-z0-9-]+)?) (?:and|to|through) (?<to>[a-z0-9-]+(?: [a-z0-9-]+)?))?[.?!]*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex CookiesAndMilk = new(@"\bcookies?\b.*\bmilk\b|\bmilk\b.*\bcookies?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex CookieRecipe = new(@"\b(?:recipe|bake|baking|make|making|calories|how many|nutrition|buy|order|shopping)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex SantaCookies = new(@"\b(?:leave|left|leaving|put out|give)\b.*\b(?:santa|saint nick)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -115,6 +122,26 @@ public sealed partial class JiboInteractionService
         (DaisyBellRequest, null)
     ];
 
+    private async Task<JiboInteractionDecision> BuildImageSearchDecisionAsync(string subject, CancellationToken cancellationToken)
+    {
+        var spoken = $"Here's a picture of {subject}.";
+        return await imageSearchProvider!.FindAsync(subject, cancellationToken) is { } imageUrl
+            ? new JiboInteractionDecision("image_search", spoken, "chitchat-skill",
+                new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    // Spoken with the picture filling the face, on the sports card's display path.
+                    ["skillId"] = "report-skill",
+                    ["cloudSkill"] = "image",
+                    // The picture stays up while Jibo speaks, so a pause keeps it on screen to look at. The robot drops a
+                    // trailing break, so a silent "." follows it.
+                    ["esml"] = $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeForEsml(spoken)}<break size='5.0'/>.</es></speak>",
+                    ["mim_id"] = "ImageSearch",
+                    ["prompt_id"] = "ImageSearch_AN_01",
+                    ["web_image_url"] = imageUrl
+                })
+            : new JiboInteractionDecision("image_search", $"Sorry, I couldn't find a picture of {subject}.");
+    }
+
     public async Task<JiboInteractionDecision> BuildDecisionCoreAsync(TurnContext turn,
         CancellationToken cancellationToken = default)
     {
@@ -164,24 +191,15 @@ public sealed partial class JiboInteractionService
         var referenceLocalTime = TryResolveReferenceLocalTime(turn);
         if (imageSearchProvider is not null && !SkillListenOwnership.IsSkillOwnedListen(turn) &&
             PictureRequest.Match(lowered) is { Success: true } pictureRequest)
+            return await BuildImageSearchDecisionAsync(pictureRequest.Groups[1].Value.Trim(), cancellationToken);
+        if (!SkillListenOwnership.IsSkillOwnedListen(turn) && MessagesRequest.IsMatch(lowered))
+            return new JiboInteractionDecision("read_messages", "Sorry, I can't read messages.");
+        if (!SkillListenOwnership.IsSkillOwnedListen(turn) && RandomNumberRequest.Match(lowered) is { Success: true } range)
         {
-            var subject = pictureRequest.Groups[1].Value.Trim();
-            var spoken = $"Here's a picture of {subject}.";
-            return await imageSearchProvider.FindAsync(subject, cancellationToken) is { } imageUrl
-                ? new JiboInteractionDecision("image_search", spoken, "chitchat-skill",
-                    new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        // Spoken with the picture filling the face, on the sports card's display path.
-                        ["skillId"] = "report-skill",
-                        ["cloudSkill"] = "image",
-                        // The picture stays up while Jibo speaks, so a pause keeps it on screen to look at. The robot drops a
-                        // trailing break, so a silent "." follows it.
-                        ["esml"] = $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeForEsml(spoken)}<break size='5.0'/>.</es></speak>",
-                        ["mim_id"] = "ImageSearch",
-                        ["prompt_id"] = "ImageSearch_AN_01",
-                        ["web_image_url"] = imageUrl
-                    })
-                : new JiboInteractionDecision("image_search", $"Sorry, I couldn't find a picture of {subject}.");
+            var from = ParseNumberToken(range.Groups["from"].Value) ?? 1;
+            var to = ParseNumberToken(range.Groups["to"].Value) ?? 10;
+            if (from < to && to - from <= 1000)
+                return new JiboInteractionDecision("random_number", $"{randomizer.Choose(Enumerable.Range(from, to - from + 1).ToArray())}.");
         }
         if (sportsScoreProvider is not null && !SkillListenOwnership.IsSkillOwnedListen(turn) && SportsQuestion.IsMatch(lowered) &&
             await sportsScoreProvider.AnswerAsync(lowered, referenceLocalTime ?? DateTimeOffset.Now, cancellationToken) is { } sportsAnswer)

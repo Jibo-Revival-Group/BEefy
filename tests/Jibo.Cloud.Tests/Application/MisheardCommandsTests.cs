@@ -58,6 +58,21 @@ public sealed class MisheardCommandsTests
     [InlineData("made me a pizza", "make a pizza")]
     [InlineData("twer work", "twerk")]
     [InlineData("oh work", "twerk")]
+    [InlineData("play my personal report", "personal report")]
+    [InlineData("read me my briefing", "personal report")]
+    [InlineData("what time is it supposed to rain", "is it going to rain")]
+    [InlineData("when is it supposed to snow tomorrow", "is it going to snow tomorrow")]
+    [InlineData("what's the temperature right now", "what's the temperature outside")]
+    [InlineData("how cold is it outside", "what's the temperature outside")]
+    [InlineData("is your software up to date", "check for updates")]
+    [InlineData("set an alarm in five minutes", "set a timer for five minutes")]
+    [InlineData("turn the volume to maximum", "set volume to ten")]
+    [InlineData("toss the coin", "flip a coin")]
+    [InlineData("roll a d twenty", "roll a twenty sided die")]
+    [InlineData("go home", "open the menu")]
+    [InlineData("show me your skill list", "open the menu")]
+    [InlineData("search the internet for the king of spain", "look up the king of spain")]
+    [InlineData("search the internet for how to wire a plug", "how to wire a plug")]
     public void Repair_FixesProdMishearings(string heard, string expected)
     {
         Assert.Equal(expected, MisheardCommands.Repair(heard));
@@ -74,6 +89,11 @@ public sealed class MisheardCommandsTests
     [InlineData("are you still alive")]
     [InlineData("i love daisy")]
     [InlineData("shuffle the cards")]
+    [InlineData("what's the temperature in here")]
+    [InlineData("what's the temperature of the sun")]
+    [InlineData("set an alarm for six o'clock")]
+    [InlineData("search the internet for")]
+    [InlineData("play my heart will go on")]
     public void Repair_LeavesRealRequestsAlone(string transcript)
     {
         Assert.Null(MisheardCommands.Repair(transcript));
