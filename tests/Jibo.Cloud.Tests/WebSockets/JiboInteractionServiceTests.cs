@@ -565,94 +565,17 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal(expectedRoute, decision.ContextUpdates![ChitchatRouteKey]);
     }
 
-    [Fact]
-    public async Task BuildDecisionAsync_WhoAmI_UsesPersonScopedNameWhenSpeakerIsKnown()
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = "who am i",
-            NormalizedTranscript = "who am i",
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-b",
-                ["loopId"] = "loop-b",
-                ["context"] =
-                    """{"runtime":{"perception":{"speaker":"person-2","peoplePresent":[{"id":"person-2"}]},"loop":{"users":[{"id":"person-2","firstName":"sam"}]}}}"""
-            },
-            DeviceId = "device-b"
-        });
-
-        Assert.Equal("memory_get_name", decision.IntentName);
-        Assert.Equal("I think you are Sam.", decision.ReplyText);
-    }
-
     [Theory]
+    [InlineData("who am i")]
+    [InlineData("what's my name")]
     [InlineData("do you know me")]
-    [InlineData("do you remember me")]
-    [InlineData("who is this")]
-    [InlineData("can you recognize me")]
-    public async Task BuildDecisionAsync_IdentityFollowUp_UsesPersonScopedNameWhenSpeakerIsKnown(string transcript)
+    [InlineData("do you know who i am")]
+    public async Task BuildDecisionAsync_WhoAmI_OpensJibosOwnSkill(string transcript)
     {
-        var service = CreateService();
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext { RawTranscript = transcript, NormalizedTranscript = transcript });
 
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = transcript,
-            NormalizedTranscript = transcript,
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-c",
-                ["loopId"] = "loop-c",
-                ["context"] =
-                    """{"runtime":{"perception":{"speaker":"person-3","peoplePresent":[{"id":"person-3"}]},"loop":{"users":[{"id":"person-3","firstName":"taylor"}]}}}"""
-            },
-            DeviceId = "device-c"
-        });
-
-        Assert.Equal("memory_get_name", decision.IntentName);
-        Assert.Equal("I think you are Taylor.", decision.ReplyText);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_IdentityFollowUp_RequestsNameWhenSpeakerIsUnknown()
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = "do you know me",
-            NormalizedTranscript = "do you know me"
-        });
-
-        Assert.Equal("memory_get_name", decision.IntentName);
-        Assert.Equal("I do not know your name yet. Add yourself in BEacon People on the robot.", decision.ReplyText);
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_IdentityFollowUp_UsesLoopFirstNameWhenSpeakerIsKnown()
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = "who am i",
-            NormalizedTranscript = "who am i",
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-d",
-                ["loopId"] = "loop-d",
-                ["context"] =
-                    """
-                    {"runtime":{"perception":{"speaker":"person-9","peoplePresent":[{"id":"person-9"}]},"loop":{"users":[{"id":"person-9","firstName":"hi"}]}}}
-                    """
-            },
-            DeviceId = "device-d"
-        });
-
-        Assert.Equal("memory_get_name", decision.IntentName);
-        Assert.Equal("I think you are Hi.", decision.ReplyText);
+        Assert.Equal(("launchWhoAmI", "@be/who-am-i", ""), (decision.IntentName, decision.SkillName, decision.ReplyText));
+        Assert.Equal(true, decision.SkillPayload!["nativeLaunch"]);
     }
 
     [Fact]
@@ -1349,29 +1272,6 @@ public sealed class JiboInteractionServiceTests
 
         Assert.Equal("RN_WhatAreYouFeeling", decision.SkillPayload!["mim_id"]);
         Assert.NotEqual("I'm feeling very much like a robot.", decision.ReplyText); // not the first line
-    }
-
-    [Fact]
-    public async Task BuildDecisionAsync_WhoAmI_WithMultiplePeoplePresent_DoesNotBorrowLoopLevelName()
-    {
-        var service = CreateService();
-
-        var decision = await service.BuildDecisionAsync(new TurnContext
-        {
-            RawTranscript = "who am I",
-            NormalizedTranscript = "who am I",
-            Attributes = new Dictionary<string, object?>
-            {
-                ["accountId"] = "acct-presence",
-                ["loopId"] = "loop-presence",
-                ["context"] =
-                    """{"runtime":{"perception":{"speaker":"person-a","peoplePresent":[{"id":"person-a"},{"id":"person-b"}]},"loop":{"users":[{"id":"person-a","firstName":"jake"},{"id":"person-b","firstName":"sam"}]}}}"""
-            },
-            DeviceId = "device-presence"
-        });
-
-        Assert.Equal("memory_get_name", decision.IntentName);
-        Assert.Equal("I do not know your name yet. Add yourself in BEacon People on the robot.", decision.ReplyText);
     }
 
     [Theory]
@@ -2093,9 +1993,7 @@ public sealed class JiboInteractionServiceTests
             DeviceId = "device-a"
         });
 
-        Assert.Equal("memory_get_name", recallDecision.IntentName);
-        Assert.Equal("I do not know your name yet. Add yourself in BEacon People on the robot.",
-            recallDecision.ReplyText);
+        Assert.Equal("launchWhoAmI", recallDecision.IntentName);
     }
 
     [Fact]

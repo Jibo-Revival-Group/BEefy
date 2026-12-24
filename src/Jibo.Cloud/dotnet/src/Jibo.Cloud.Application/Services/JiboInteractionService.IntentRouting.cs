@@ -87,7 +87,7 @@ public sealed partial class JiboInteractionService
         // A skill asking for a name (first contact) saves the answer itself.
         if (!isSkillOwnedListen && IsNameSetStatement(loweredTranscript)) return "memory_set_name";
 
-        if (IsNameRecallQuestion(loweredTranscript)) return "memory_get_name";
+        if (!isSkillOwnedListen && IsNameRecallQuestion(loweredTranscript)) return "memory_get_name";
 
         if (IsVerifyMeRequest(loweredTranscript)) return "verify_me";
 

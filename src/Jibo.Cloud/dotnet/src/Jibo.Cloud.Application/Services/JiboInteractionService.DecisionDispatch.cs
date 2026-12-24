@@ -1798,7 +1798,8 @@ public sealed partial class JiboInteractionService
                 "it's nice to be here",
                 "welcome back"),
             "memory_set_name" => BuildRememberNameDecision(turn, transcript),
-            "memory_get_name" => BuildRecallNameDecision(turn, greetingPresence),
+            // Jibo's own Who Am I skill answers: it shows the person's picture and asks if he got it right.
+            "memory_get_name" => BuildNativeClassifierDecision("native/who-am-i/launchWhoAmI")! with { IntentName = "launchWhoAmI" },
             "verify_me" => BuildVerifyMeDecision(turn),
             "ha_entity_control" => await BuildHaEntityDecisionAsync(turn, cancellationToken),
             "ha_lights_off" => await BuildHaLightsOffDecisionAsync(turn, cancellationToken),

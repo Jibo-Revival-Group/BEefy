@@ -78,7 +78,6 @@ public sealed class DemoConversationBroker(JiboInteractionService interactionSer
             "add_person_help" => false,
             "robot_flavor" => false,
             "memory_set_name" => false,
-            "memory_get_name" => false,
             "word_of_the_day" => false,
             "word_of_the_day_guess" => false,
             "radio" => false,

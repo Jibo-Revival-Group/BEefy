@@ -6875,16 +6875,16 @@ public sealed class JiboWebSocketServiceTests
             Binary = BuildOggFrame(0x00)
         });
 
-        Assert.Equal(3, replies.Count);
+        Assert.Equal(2, replies.Count);
+        Assert.Contains("@be/who-am-i", replies[0].Text!);
         Assert.Equal("LISTEN", ReadReplyType(replies[0]));
         Assert.Equal("EOS", ReadReplyType(replies[1]));
-        Assert.Equal("SKILL_ACTION", ReadReplyType(replies[2]));
 
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
-        Assert.Equal("memory_get_name",
+        Assert.Equal("launchWhoAmI",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
         Assert.False(session.TurnState.AwaitingTurnCompletion);
-        Assert.Equal("memory_get_name", session.LastIntent);
+        Assert.Equal("launchWhoAmI", session.LastIntent);
     }
 
     [Fact]
@@ -10008,10 +10008,11 @@ public sealed class JiboWebSocketServiceTests
             Text = """{"type":"CLIENT_ASR","transID":"trans-identity-close","data":{"text":"who am i"}}"""
         });
 
-        Assert.Equal(3, replies.Count);
+        Assert.Equal(2, replies.Count);
+        Assert.Contains("@be/who-am-i", replies[0].Text!);
         using (var listenPayload = JsonDocument.Parse(replies[0].Text!))
         {
-            Assert.Equal("memory_get_name",
+            Assert.Equal("launchWhoAmI",
                 listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
         }
 
@@ -10476,11 +10477,12 @@ public sealed class JiboWebSocketServiceTests
             Text = """{"type":"CLIENT_ASR","transID":"trans-smoke-memory","data":{"text":"who am i"}}"""
         });
 
-        Assert.Equal(3, memoryReplies.Count);
-        Assert.Equal("memory_get_name",
+        Assert.Equal(2, memoryReplies.Count);
+        Assert.Contains("@be/who-am-i", memoryReplies[0].Text!);
+        Assert.Equal("launchWhoAmI",
             JsonDocument.Parse(memoryReplies[0].Text!).RootElement.GetProperty("data").GetProperty("nlu")
                 .GetProperty("intent").GetString());
-        Assert.Equal("memory_get_name", session.LastIntent);
+        Assert.Equal("launchWhoAmI", session.LastIntent);
 
         var personalityReplies = await service.HandleMessageAsync(new WebSocketMessageEnvelope
         {

@@ -21,44 +21,6 @@ public sealed partial class JiboInteractionService
             $"Nice to meet you, {ToDisplayName(name)}. Add or edit household names in BEacon People on the robot.");
     }
 
-    private JiboInteractionDecision BuildRecallNameDecision(TurnContext turn, GreetingPresenceProfile? presence = null)
-    {
-        presence ??= ResolveGreetingPresenceProfile(turn);
-
-        string? name = null;
-        // Fall back to the robot's loop roster firstName — BEacon is the source of truth.
-        if (CanUseLoopLevelNameMemoryFallback(presence) &&
-            !string.IsNullOrWhiteSpace(presence.PrimaryPersonId) &&
-            presence.LoopUserFirstNames.TryGetValue(presence.PrimaryPersonId, out var loopFirstName) &&
-            !string.IsNullOrWhiteSpace(loopFirstName))
-            name = loopFirstName;
-
-        if (string.IsNullOrWhiteSpace(name) &&
-            CanUseLoopLevelNameMemoryFallback(presence) &&
-            presence.LoopUserFirstNames.Count == 1)
-            name = presence.LoopUserFirstNames.Values.FirstOrDefault();
-
-        name = ToDisplayName(name ?? string.Empty);
-
-        return string.IsNullOrWhiteSpace(name)
-            ? new JiboInteractionDecision(
-                "memory_get_name",
-                "I do not know your name yet. Add yourself in BEacon People on the robot.")
-            : new JiboInteractionDecision(
-                "memory_get_name",
-                presence.HasKnownIdentity || !string.IsNullOrWhiteSpace(presence.PrimaryPersonId)
-                    ? $"I think you are {name}."
-                    : $"I think your name is {name}.");
-    }
-
-    private static bool CanUseLoopLevelNameMemoryFallback(GreetingPresenceProfile? presence)
-    {
-        if (presence is null) return true;
-        if (string.IsNullOrWhiteSpace(presence.PrimaryPersonId)) return true;
-
-        return presence.PeoplePresentIds.Count <= 1;
-    }
-
     private static DateOnly? TryParseBirthdayDate(string birthdayText)
     {
         if (string.IsNullOrWhiteSpace(birthdayText)) return null;
