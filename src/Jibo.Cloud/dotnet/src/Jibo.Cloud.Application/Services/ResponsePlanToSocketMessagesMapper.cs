@@ -1064,9 +1064,9 @@ public sealed class ResponsePlanToSocketMessagesMapper
             : [];
         var usePersonalReportSequence = isPersonalReport && personalReportSections.Length > 1;
         var useNewsSequence = isNewsSkill && newsSections.Length > 1;
-        var calendarSections = skillPayload is not null &&
-                               skillPayload.TryGetValue("calendar_sections", out var calendarSectionsRaw)
-            ? ReadPayloadObjectArray(calendarSectionsRaw!)
+        var reportSections = skillPayload is not null &&
+                             skillPayload.TryGetValue("report_sections", out var reportSectionsRaw)
+            ? ReadPayloadObjectArray(reportSectionsRaw!)
             : [];
 
         if (weatherHiLoView is not null)
@@ -1184,32 +1184,17 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 mimId,
                 mimType);
         }
-        else if (calendarSections.Length > 1)
+        else if (!isPersonalReport && reportSections.Length > 1)
         {
-            // Standalone calendar: count, one card per event, outro.
+            // Standalone calendar (count, one card per event, outro) or commute (traffic, when to leave).
             useSequence = true;
             jcpConfig["children"] = BuildPersonalReportSequenceChildren(
-                calendarSections,
+                reportSections,
                 null,
                 "cloudy",
                 promptSubCategory,
                 mimId,
                 mimType);
-        }
-        else if (!isPersonalReport && TryReadPayloadBool(skillPayload, "commute_view_enabled") &&
-                 BuildCommuteTrafficView(ReadPayloadString(skillPayload, "commute_anim_meta")) is { } commuteView)
-        {
-            AttachPausedGuiView(jcpConfig, "commuteTraffic", commuteView);
-            jcpConfig["timeout"] = 6;
-            jcpConfig["no_matches_for_gui"] = 0;
-            jcpConfig["no_inputs_for_gui"] = 0;
-        }
-        else if (!isPersonalReport && BuildCalendarEventView(skillPayload) is { } calendarView)
-        {
-            AttachPausedGuiView(jcpConfig, "calendarEvents", calendarView);
-            jcpConfig["timeout"] = 6;
-            jcpConfig["no_matches_for_gui"] = 0;
-            jcpConfig["no_inputs_for_gui"] = 0;
         }
         else if (useNewsSequence)
         {
@@ -1676,7 +1661,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
 
             var isCommuteSection = string.Equals(kind, "commute", StringComparison.OrdinalIgnoreCase);
             var isNewsSection = kind.StartsWith("news", StringComparison.OrdinalIgnoreCase);
-            var shouldHoldSection = isWeatherSection || calendarView is not null ||
+            var shouldHoldSection = isWeatherSection || calendarView is not null || section.ContainsKey("commute_depart_time") ||
                                     isCommuteSection ||
                                     isNewsSection ||
                                     TryReadPayloadInt(section, "hold_timeout") is > 0;
@@ -1686,6 +1671,8 @@ public sealed class ResponsePlanToSocketMessagesMapper
             if (calendarView is not null) AttachPausedGuiView(config, "calendarEvents", calendarView);
             if (isCommuteSection && BuildCommuteTrafficView(animMeta) is { } trafficView)
                 AttachPausedGuiView(config, "commuteTraffic", trafficView);
+            if (BuildCommuteDepartView(ReadPayloadString(section, "commute_depart_time")) is { } departView)
+                AttachPausedGuiView(config, "commuteDepart", departView);
             if (isNewsSection && BuildNewsHeadlineView(section, index, index == lastNewsPhotoIndex) is { } newsView)
                 AttachPausedGuiView(config, "newsImages", newsView);
 
@@ -1990,6 +1977,29 @@ public sealed class ResponsePlanToSocketMessagesMapper
                         new { id = "trafficRing", src = $"assets/personal-report-skill/commute/{ring}_v01.crn", type = "texture" }
                     }
                 }
+            }
+        };
+    }
+
+    // Original report-skill resources/views/commuteDepart.json: "Depart" over the time to leave.
+    private static object? BuildCommuteDepartView(string? time)
+    {
+        if (time?.Split(' ') is not [var clock, var ampm]) return null;
+        object Label(string id, string text, string size, int x, int y, double anchorX, string family) => new
+        {
+            id, type = "Label", text, position = new { x, y }, targetAnchor = new { x = anchorX, y = 1 },
+            style = new { fontSize = size, fontFamily = family, fontWeight = family.EndsWith("Soft", StringComparison.Ordinal) ? "bold" : "normal", fill = "#FFFFFF", align = "center" }
+        };
+        return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["viewConfig"] = new { type = "View", id = "departTimeView", category = "gui" },
+            ["open"] = new { transitionOpen = "trans_in", removeAll = true },
+            ["defaultSelect"] = new { transitionClose = "trans_out", removeAll = true, leaveEmpty = false },
+            ["componentConfigs"] = new[]
+            {
+                Label("departLabel", "Depart", "90", 640, 225, 0.5, "Proxima Nova Light"),
+                Label("departTimeLabel", clock, "160", 715, 458, 1, "Proxima Nova Soft"),
+                Label("departAmPmLabel", ampm, "90", 720, 446, 0, "Proxima Nova Soft")
             }
         };
     }

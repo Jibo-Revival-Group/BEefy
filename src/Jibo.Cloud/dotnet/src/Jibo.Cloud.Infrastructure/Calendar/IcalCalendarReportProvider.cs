@@ -62,7 +62,7 @@ public sealed class IcalCalendarReportProvider(
                     memberIdForStatus,
                     null,
                     fetch.Error ?? "fetch_failed");
-                var failureSnapshot = new CalendarReportSnapshot([], [], [], HasServiceError: true);
+                var failureSnapshot = new CalendarReportSnapshot([], [], [], [], HasServiceError: true);
                 _cache[cacheKey] = new CacheEntry(failureSnapshot, DateTimeOffset.UtcNow.Add(FailureCacheTtl));
                 return failureSnapshot;
             }
@@ -79,7 +79,8 @@ public sealed class IcalCalendarReportProvider(
             var snapshot = new CalendarReportSnapshot(
                 todayEvents.Select(static item => item.Summary).ToArray(),
                 todayEvents.Select(static item => item.TimeLabel).ToArray(),
-                tomorrowEvents.Select(static item => item.Summary).ToArray());
+                tomorrowEvents.Select(static item => item.Summary).ToArray(),
+                tomorrowEvents.Select(static item => item.TimeLabel).ToArray());
 
             integrationStore.UpdateMemberCalendarFeedSyncStatus(loopId, memberIdForStatus, DateTimeOffset.UtcNow, null);
             _cache[cacheKey] = new CacheEntry(snapshot, DateTimeOffset.UtcNow.Add(SuccessCacheTtl));
@@ -93,7 +94,7 @@ public sealed class IcalCalendarReportProvider(
         {
             logger.LogWarning(exception, "iCal calendar parse failed for loop {LoopId}", loopId);
             integrationStore.UpdateMemberCalendarFeedSyncStatus(loopId, memberIdForStatus, null, "parse_failed");
-            var failureSnapshot = new CalendarReportSnapshot([], [], [], HasServiceError: true);
+            var failureSnapshot = new CalendarReportSnapshot([], [], [], [], HasServiceError: true);
             _cache[cacheKey] = new CacheEntry(failureSnapshot, DateTimeOffset.UtcNow.Add(FailureCacheTtl));
             return failureSnapshot;
         }

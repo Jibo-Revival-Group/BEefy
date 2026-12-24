@@ -444,7 +444,7 @@ public sealed partial class JiboInteractionService
             catalog,
             BuildWeatherReportSectionAsync,
             BuildCalendarReportDecisionAsync,
-            BuildCommuteReportDecisionAsync,
+            BuildCommuteReportSectionAsync,
             (turnContext, ct) => BuildNewsDecisionAsync(turnContext, string.Empty, ct, includeOutro: false),
             cancellationToken);
         if (personalReportDecision is not null) return personalReportDecision;

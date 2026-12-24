@@ -35,14 +35,22 @@ internal static class ReportMims
         };
         var context = LegacyMimScriptedReplyBuilder.BuildScriptedContext(localTime);
         var prompts = mim.RootElement.GetProperty("prompts").EnumerateArray().ToArray();
-        var matching = prompts.Where(prompt => !prompt.TryGetProperty("condition", out var condition) ||
+        // Only the line itself, not its "sorry, what was that" and "are you there" follow-ups.
+        var matching = prompts.Where(prompt => prompt.GetProperty("prompt_sub_category").GetString() is "AN" or "Q").Where(prompt => !prompt.TryGetProperty("condition", out var condition) ||
             NativePromptContext.Matches(Simplify(condition.GetString()), data, context)).ToArray();
         var chosen = randomizer.ChooseWeighted(matching.Length > 0 ? matching : prompts, NativeScriptedReplies.PromptWeight);
         var esml = Regex.Replace(Simplify(chosen.GetProperty("prompt").GetString()), @"\$\{([^}]+)\}", match =>
             (data.GetValueOrDefault(match.Groups[1].Value.Trim()) ?? string.Empty)
             .Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal));
-        return new ReportLine(mimId, chosen.GetProperty("prompt_id").GetString()!, esml);
+        // "Checking your calendar ${speaker}, I see" with nobody recognised, and "starts at 6 p.m..".
+        return new ReportLine(mimId, chosen.GetProperty("prompt_id").GetString()!, Regex.Replace(Regex.Replace(esml, " +(?=[.,!?])", string.Empty), @"(?<=[ap]\.m\.)\.", string.Empty).Trim());
     }
+
+    /// <summary>The line as one part of a longer answer, spoken after the part before it.</summary>
+    internal static Dictionary<string, object?> Section(string kind, ReportLine line) => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["kind"] = kind, ["text"] = line.Text, ["esml"] = line.Esml
+    };
 
     // The JavaScript calls in the report MIMs, as plain value names.
     private static string Simplify(string? source) => (source ?? string.Empty)

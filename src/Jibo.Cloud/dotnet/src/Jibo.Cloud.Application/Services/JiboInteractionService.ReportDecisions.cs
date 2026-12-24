@@ -203,57 +203,38 @@ public sealed partial class JiboInteractionService
         return snapshot with { LocationName = preferredLocationName.Trim() };
     }
 
+    private Task<JiboInteractionDecision> BuildCommuteReportSectionAsync(TurnContext turn, CancellationToken cancellationToken) =>
+        BuildCommuteReportDecisionAsync(turn, cancellationToken, inReport: true);
+
     private async Task<JiboInteractionDecision> BuildCommuteReportDecisionAsync(
         TurnContext turn,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool inReport = false)
     {
-        var catalog = await contentCache.GetCatalogAsync(cancellationToken);
-
-        if (commuteReportProvider is null)
-            return new JiboInteractionDecision(
-                "commute",
-                ChooseCommuteServiceDownReply(catalog));
-
-        CommuteReportSnapshot? snapshot;
+        var localTime = TryResolveReferenceLocalTime(turn) ?? DateTimeOffset.Now;
+        CommuteReportSnapshot? snapshot = null;
         try
         {
-            snapshot = await commuteReportProvider.GetReportAsync(turn, cancellationToken);
+            if (commuteReportProvider is not null) snapshot = await commuteReportProvider.GetReportAsync(turn, cancellationToken);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            snapshot = null;
-        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* said below */ }
 
         if (snapshot is null)
-            return new JiboInteractionDecision(
-                "commute",
-                ChooseCommuteServiceDownReply(catalog));
+            return BuildSectionedReport("commute",
+                [ReportMims.Section("commute", ReportMims.Pick("CommuteServiceDown", [], randomizer, localTime))]);
 
         if (snapshot.RequiresSetup)
             return new JiboInteractionDecision(
                 "commute_setup",
-                ChooseCommuteAppSetupReply(catalog));
+                ChooseCommuteAppSetupReply(await contentCache.GetCatalogAsync(cancellationToken)));
 
-        var commuteReply = BuildCommuteSpokenReply(snapshot, catalog);
-        var commutePayload = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["skillId"] = "report-skill",
-            ["cloudSkill"] = "commute",
-            ["commute_view_enabled"] = true,
-            ["commute_anim_cat"] = "commute",
-            ["commute_anim_meta"] = ResolveCommuteAnimationMeta(snapshot),
-            ["commute_duration_minutes"] = snapshot.DurationMinutes,
-            ["commute_extra_minutes"] = snapshot.ExtraMinutes,
-            ["commute_mode"] = snapshot.Mode,
-            ["esml"] =
-                $"<speak><anim cat='commute' meta='{ResolveCommuteAnimationMeta(snapshot)}' nonBlocking='true' /><break size='0.75'/><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeForEsml(commuteReply)}</es></speak>"
-        };
-        return new JiboInteractionDecision(
-            "commute",
-            commuteReply,
-            "report-skill",
-            commutePayload);
+        return BuildSectionedReport("commute", BuildCommuteSections(snapshot, localTime, ResolveReportSpeaker(turn), inReport));
     }
+
+    private string? ResolveReportSpeaker(TurnContext turn) =>
+        turn.Attributes.TryGetValue(PersonalReportOrchestrator.UserNameMetadataKey, out var name) && name?.ToString() is { Length: > 0 } reportName
+            ? reportName
+            : ResolvePreferredGreetingName(turn, ResolveGreetingPresenceProfile(turn));
 
     private Task<JiboInteractionDecision> BuildCalendarReportDecisionAsync(
         TurnContext turn,
@@ -264,93 +245,32 @@ public sealed partial class JiboInteractionService
         CancellationToken cancellationToken,
         bool standalone)
     {
-        var catalog = await contentCache.GetCatalogAsync(cancellationToken);
-
-        if (calendarReportProvider is null)
-            return new JiboInteractionDecision(
-                "calendar",
-                ChooseCalendarServiceDownReply(catalog),
-                "report-skill",
-                BuildCalendarSkillPayload(null));
-
+        var localTime = TryResolveReferenceLocalTime(turn);
         // "Do I have anything on Tuesday" / "what's on my calendar tomorrow": that day instead of today.
         var day = standalone ? ReadCalendarDay(turn.NormalizedTranscript ?? turn.RawTranscript) : null;
         if (day is not null) turn.Attributes["calendarDay"] = day;
-        var dayLabel = day is null ? null : day == "tomorrow" ? "tomorrow" : "on " + char.ToUpperInvariant(day[0]) + day[1..];
 
-        CalendarReportSnapshot? snapshot;
+        CalendarReportSnapshot? snapshot = null;
         try
         {
-            snapshot = await calendarReportProvider.GetReportAsync(turn, cancellationToken);
+            if (calendarReportProvider is not null) snapshot = await calendarReportProvider.GetReportAsync(turn, cancellationToken);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            snapshot = null;
-        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* said below */ }
 
         if (snapshot is null || snapshot.HasServiceError)
-            return new JiboInteractionDecision(
-                "calendar",
-                ChooseCalendarServiceDownReply(catalog),
-                "report-skill",
-                BuildCalendarSkillPayload(null));
+            return BuildSectionedReport("calendar",
+                [ReportMims.Section("calendar", ReportMims.Pick("CalendarServiceDown", [], randomizer, localTime))]);
 
-        if (standalone && snapshot.EventSummaries.Count > 0 && snapshot.EventSummaries.Count == snapshot.EventTimesOnAt.Count)
-            return BuildCalendarEventsDecision(snapshot, catalog, dayLabel);
-
-        if (dayLabel is not null && snapshot.EventSummaries.Count == 0)
-            return new JiboInteractionDecision("calendar", $"I don't see anything on your calendar {dayLabel}.", "report-skill",
-                BuildCalendarSkillPayload(null));
-
-        var calendarReply = BuildCalendarSpokenReply(snapshot, catalog);
-        return new JiboInteractionDecision(
-            "calendar",
-            calendarReply,
-            "report-skill",
-            BuildCalendarSkillPayload(snapshot));
-    }
-
-    // Standalone calendar, like the original single-skill flow: a count line, then each of today's
-    // events (up to five) on its own card, then an outro.
-    private JiboInteractionDecision BuildCalendarEventsDecision(CalendarReportSnapshot snapshot, JiboExperienceCatalog catalog,
-        string? dayLabel = null)
-    {
-        var count = snapshot.EventSummaries.Count;
-        var when = dayLabel ?? "today";
-        var sections = new List<IDictionary<string, object?>>
+        if (day is not null && snapshot.EventSummaries.Count == 0)
         {
-            new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["kind"] = "calendar_count",
-                ["text"] = count == 1
-                    ? $"Checking your calendar, I see just one thing scheduled {when}."
-                    : $"Checking your calendar {when}, I see you have {count} things coming."
-            }
-        };
-        for (var i = 0; i < Math.Min(count, 5); i += 1)
-        {
-            var summary = snapshot.EventSummaries[i];
-            var time = snapshot.EventTimesOnAt[i];
-            var section = BuildCalendarCard(summary, time);
-            section["kind"] = "calendar_event";
-            section["text"] = i > 0 && time == snapshot.EventTimesOnAt[i - 1]
-                ? $"Also {time}, is {summary}."
-                : $"{summary}, {time}.";
-            sections.Add(section);
+            // The original lines only speak of today and tomorrow together.
+            var dayLabel = day == "tomorrow" ? "tomorrow" : "on " + char.ToUpperInvariant(day[0]) + day[1..];
+            return BuildSectionedReport("calendar",
+                [ReportMims.Section("calendar", new ReportLine("CalendarNothing", "CalendarNothing_AN_01", $"I don't see anything on your calendar {dayLabel}."))]);
         }
-        sections.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["kind"] = "calendar_outro",
-            ["text"] = catalog.CalendarOutroReplies.Count > 0 ? randomizer.Choose(catalog.CalendarOutroReplies) : "And that's it."
-        });
 
-        var payload = BuildCalendarSkillPayload(null);
-        payload["calendar_sections"] = sections;
-        return new JiboInteractionDecision(
-            "calendar",
-            string.Join(" ", sections.Select(section => section["text"])),
-            "report-skill",
-            payload);
+        return BuildSectionedReport("calendar",
+            BuildCalendarSections(snapshot, localTime, ResolveReportSpeaker(turn), !standalone, day));
     }
 
     private async Task<JiboInteractionDecision> BuildNewsDecisionAsync(

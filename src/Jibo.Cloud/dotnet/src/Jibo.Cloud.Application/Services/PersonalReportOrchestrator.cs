@@ -356,40 +356,14 @@ internal static partial class PersonalReportOrchestrator
 
         if (toggles.CalendarEnabled)
         {
-            var calendarDecision = await calendarTask;
-            var calendarReply = calendarDecision.ReplyText;
-            if (!string.IsNullOrWhiteSpace(calendarReply))
-            {
-                // Full-report calendar never plays CalendarOutro (Pegasus single-skill only).
-                // Skip calendar GUI/hold for now — missing views.calendarEvents freezes the robot.
-                spokenSections.Add(calendarReply);
-                sequenceSections.Add(BuildReportSequenceSection("calendar", calendarReply,
-                    extraPayload: calendarDecision.SkillPayload));
-            }
+            AddSections("calendar", await calendarTask);
         }
 
         if (toggles.CommuteEnabled)
         {
             var commuteDecision = await commuteTask;
-            var commuteReply = commuteDecision.ReplyText;
             // No commute set up: the report says nothing about it (the standalone question still explains).
-            if (!string.IsNullOrWhiteSpace(commuteReply) && commuteDecision.IntentName != "commute_setup")
-            {
-                spokenSections.Add(commuteReply.Trim());
-                var animMeta = commuteDecision.SkillPayload is not null &&
-                               commuteDecision.SkillPayload.TryGetValue("commute_anim_meta", out var meta)
-                    ? meta?.ToString()
-                    : "commute-normal, no-eye-end";
-                sequenceSections.Add(BuildReportSequenceSection(
-                    "commute",
-                    commuteReply.Trim(),
-                    "commute",
-                    animMeta,
-                    new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        ["hold_timeout"] = 6
-                    }));
-            }
+            if (commuteDecision.IntentName != "commute_setup") AddSections("commute", commuteDecision);
         }
 
         // Only when a phone paired through BEep reported in the last two hours.
@@ -403,13 +377,18 @@ internal static partial class PersonalReportOrchestrator
         {
             var newsDecision = await newsTask;
             newsSkillPayload = newsDecision.SkillPayload;
-            // Intro and one section per story, already without the outro.
-            if (newsSkillPayload is not null && newsSkillPayload.TryGetValue("news_sections", out var rawSections) &&
-                rawSections is IReadOnlyList<IDictionary<string, object?>> newsSections)
-                sequenceSections.AddRange(newsSections);
-            else if (!string.IsNullOrWhiteSpace(newsDecision.ReplyText))
-                sequenceSections.Add(BuildReportSequenceSection("news", newsDecision.ReplyText));
-            spokenSections.Add(newsDecision.ReplyText);
+            AddSections("news", newsDecision);
+        }
+
+        void AddSections(string section, JiboInteractionDecision decision)
+        {
+            if (string.IsNullOrWhiteSpace(decision.ReplyText)) return;
+            spokenSections.Add(decision.ReplyText);
+            if (decision.SkillPayload is { } payload && (payload.TryGetValue("report_sections", out var parts) || payload.TryGetValue("news_sections", out parts)) &&
+                parts is IEnumerable<IDictionary<string, object?>> sections)
+                sequenceSections.AddRange(sections);
+            else
+                sequenceSections.Add(BuildReportSequenceSection(section, decision.ReplyText));
         }
 
         var outro = RenderPersonalReportTemplate(

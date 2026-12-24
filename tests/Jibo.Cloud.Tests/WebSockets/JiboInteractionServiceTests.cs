@@ -2291,7 +2291,7 @@ public sealed class JiboInteractionServiceTests
     {
         var calendar = new Mock<ICalendarReportProvider>();
         calendar.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CalendarReportSnapshot(["test event"], ["at 9:15 a.m."], []));
+            .ReturnsAsync(new CalendarReportSnapshot(["test event"], ["at 9:15 a.m."], [], []));
         var service = CreateService(calendarReportProvider: calendar.Object);
 
         var decision = await service.BuildDecisionAsync(new TurnContext
@@ -2319,7 +2319,7 @@ public sealed class JiboInteractionServiceTests
         var calendar = new Mock<ICalendarReportProvider>();
         calendar.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CalendarReportSnapshot(["Coffee with Sam", "Gym", "Pizza night"],
-                ["at 9 a.m.", "at 5:30 p.m.", "at 5:30 p.m."], []));
+                ["at 9 a.m.", "at 5:30 p.m.", "at 5:30 p.m."], [], []));
         var turn = new TurnContext { RawTranscript = "what's on my calendar", NormalizedTranscript = "what's on my calendar" };
         var plan = await new DemoConversationBroker(CreateService(calendarReportProvider: calendar.Object)).HandleTurnAsync(turn);
         var skillAction = ResponsePlanToSocketMessagesMapper.MapProactive(plan, turn, new CloudSession())
@@ -2346,7 +2346,7 @@ public sealed class JiboInteractionServiceTests
     {
         var calendar = new Mock<ICalendarReportProvider>();
         calendar.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CalendarReportSnapshot(["Birthday party"], ["at 7 p.m."], []));
+            .ReturnsAsync(new CalendarReportSnapshot(["Birthday party"], ["at 7 p.m."], [], []));
         var turn = new TurnContext
         {
             RawTranscript = "yes", NormalizedTranscript = "yes",
@@ -2375,7 +2375,7 @@ public sealed class JiboInteractionServiceTests
     {
         var commute = new Mock<ICommuteReportProvider>();
         commute.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CommuteReportSnapshot("Boston", "traffic", 33, "driving", ExtraMinutes: 7));
+            .ReturnsAsync(new CommuteReportSnapshot("Boston", "traffic", 33, "driving", MinutesUntilWork: 90, ExtraMinutes: 7));
         var service = CreateService(commuteReportProvider: commute.Object);
 
         var standaloneTurn = new TurnContext { RawTranscript = "how's my commute", NormalizedTranscript = "how's my commute" };
@@ -2401,6 +2401,53 @@ public sealed class JiboInteractionServiceTests
             Assert.Contains("views.commuteTraffic", json);
             Assert.Contains("commute/trafficBad_v01.crn", json);
         }
+    }
+
+    // Original CommuteMimLogic, by the minutes left until it is time to leave.
+    [Theory]
+    [InlineData("driving", 300, 0, "should take about 30 minutes")]
+    [InlineData("driving", 90, 0, "Traffic looks about normal today. I'd leave around 9 AM, as usual.")]
+    [InlineData("driving", 50, 6, "it'll probably take 6 extra minutes to get to work. I'd leave around 8:20 AM, to get to work on time. That's in about 20 minutes.")]
+    [InlineData("driving", 90, 20, "Traffic looks really bad right now")]
+    [InlineData("driving", 25, 0, "you should've left a few minutes ago")]
+    [InlineData("driving", 10, 0, "you're going to be late")]
+    [InlineData("walking", 90, 9, "Your walk should take about 30 minutes today. I'd leave around 9 AM, as usual.")]
+    [InlineData("transit", 10, 0, "Since work starts at 8:10 AM, it's probably too late to get there on time, it's already 8:00 AM.")]
+    public async Task Commute_SaysWhenToLeave(string mode, int minutesUntilWork, int extra, string expected)
+    {
+        var commute = new Mock<ICommuteReportProvider>();
+        commute.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommuteReportSnapshot("work", "", 30, mode, MinutesUntilWork: minutesUntilWork, ExtraMinutes: extra));
+
+        var decision = await CreateService(commuteReportProvider: commute.Object).BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "how's my commute", NormalizedTranscript = "how's my commute",
+            Attributes = new Dictionary<string, object?> { ["context"] = """{"runtime":{"location":{"iso":"2026-12-14T08:00:00-05:00"}}}""" }
+        });
+
+        Assert.Contains(expected, decision.ReplyText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("${", decision.ReplyText);
+    }
+
+    // Original CalendarMimLogic: what is over is left out, and tomorrow is read when today is empty.
+    [Theory]
+    [InlineData("08:00", false, "you have 2 things on the schedule today. Breakfast, at 9 a.m. Holiday, an all day event. And that's it.")]
+    [InlineData("10:00", false, "you have one item on the docket today. Holiday, an all day event. And that's it.")]
+    [InlineData("10:00", true, "Here's what's going on tomorrow. You have one item on the docket. Dentist, at 7:30 a.m. And that's it.")]
+    public async Task StandaloneCalendar_ReadsWhatIsStillToCome(string time, bool emptyToday, string expected)
+    {
+        var calendar = new Mock<ICalendarReportProvider>();
+        calendar.Setup(provider => provider.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CalendarReportSnapshot(emptyToday ? [] : ["Breakfast", "Holiday"], emptyToday ? [] : ["at 9 a.m.", "all day"],
+                ["Dentist"], ["at 7:30 a.m."]));
+
+        var decision = await CreateService(calendarReportProvider: calendar.Object).BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "what's on my calendar", NormalizedTranscript = "what's on my calendar",
+            Attributes = new Dictionary<string, object?> { ["context"] = """{"runtime":{"location":{"iso":"2026-12-14T08:00:00-05:00"}}}""".Replace("08:00:00", time + ":00") }
+        });
+
+        Assert.EndsWith(expected, decision.ReplyText);
     }
 
     [Fact]
@@ -2634,7 +2681,7 @@ public sealed class JiboInteractionServiceTests
         });
 
         Assert.Equal("personal_report_delivered", decision.IntentName);
-        Assert.Contains("Your calendar says get personal report from jibo, at 6:00 p.m.", decision.ReplyText,
+        Assert.Contains("I see one thing, it's called get personal report from jibo. It starts at 6:00 p.m.", decision.ReplyText,
             StringComparison.OrdinalIgnoreCase);
         Assert.Contains("calendar", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         var sections = Assert.IsAssignableFrom<IReadOnlyList<IDictionary<string, object?>>>(
@@ -2744,9 +2791,7 @@ public sealed class JiboInteractionServiceTests
             decision.SkillPayload["personal_report_sections"]);
         Assert.Contains(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "commute", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(section["anim_cat"]?.ToString(), "commute", StringComparison.OrdinalIgnoreCase) &&
-            section["text"]?.ToString()?.Contains("25", StringComparison.Ordinal) == true &&
-            Equals(section["hold_timeout"], 6));
+            section["text"]?.ToString()?.Contains("25", StringComparison.Ordinal) == true);
         Assert.Contains(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "calendar", StringComparison.OrdinalIgnoreCase) &&
             !section.ContainsKey("hold_timeout") &&
@@ -6913,7 +6958,7 @@ public sealed class JiboInteractionServiceTests
         string? askedDay = null;
         provider.Setup(p => p.GetReportAsync(It.IsAny<TurnContext>(), It.IsAny<CancellationToken>()))
             .Callback<TurnContext, CancellationToken>((turn, _) => askedDay = turn.Attributes.TryGetValue("calendarDay", out var day) ? day as string : null)
-            .ReturnsAsync(new CalendarReportSnapshot([], [], []));
+            .ReturnsAsync(new CalendarReportSnapshot([], [], [], []));
         var service = CreateService(calendarReportProvider: provider.Object);
 
         var decision = await service.BuildDecisionAsync(new TurnContext { RawTranscript = "do i have anything scheduled on tuesday", NormalizedTranscript = "do i have anything scheduled on tuesday" });

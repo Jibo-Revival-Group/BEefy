@@ -92,159 +92,60 @@ public sealed partial class JiboInteractionService
         return null;
     }
 
-    private static string BuildCommuteSpokenReply(
-        CommuteReportSnapshot snapshot,
-        JiboExperienceCatalog catalog)
+    // Original report-skill CommuteMimLogic: how the trip looks, then when to leave. Far from the time to leave it only
+    // says how long the trip takes.
+    private List<IDictionary<string, object?>> BuildCommuteSections(CommuteReportSnapshot snapshot, DateTimeOffset localTime,
+        string? speaker, bool inReport)
     {
-        var duration = snapshot.DurationMinutes;
-        var durationText = duration <= 1 ? "1 minute" : $"{duration} minutes";
-        var durationNumberText = Math.Max(1, duration).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var minutesLeft = snapshot.MinutesUntilWork;
-        var minutesLeftText = minutesLeft <= 1 ? "1 minute" : $"{Math.Abs(minutesLeft)} minutes";
-        var minutesLeftNumberText =
-            Math.Max(1, Math.Abs(minutesLeft)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var extraMinutes = Math.Max(0, snapshot.ExtraMinutes);
-        var extraMinutesText = extraMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var mode = string.IsNullOrWhiteSpace(snapshot.Mode) ? "driving" : snapshot.Mode.Trim();
-        var template = ChooseCommuteTemplate(snapshot, catalog, mode);
-        var reply = RenderCommuteTemplate(
-            template,
-            durationText,
-            minutesLeftText,
-            durationNumberText,
-            minutesLeftNumberText,
-            extraMinutesText);
-
-        switch (minutesLeft)
+        var mode = snapshot.Mode?.Trim().ToLowerInvariant() is "walking" or "transit" or "bicycling" ? snapshot.Mode.Trim().ToLowerInvariant() : "driving";
+        var driving = mode == "driving";
+        var duration = Math.Max(1, snapshot.DurationMinutes);
+        var minutesLeft = snapshot.MinutesUntilWork - duration;
+        var extra = driving ? Math.Max(0, snapshot.ExtraMinutes) : 0;
+        var departure = SpokenTime(localTime.AddMinutes(minutesLeft));
+        var values = new Dictionary<string, string>
         {
-            case > 0 and < 30:
-            {
-                var minutesTemplate = ChooseShortestTemplate(catalog.CommuteMinutesLeftReplies)
-                                      ?? "That's in about ${skill.commute.minsLeft} minutes.";
-                reply =
-                    $"{reply} {RenderCommuteTemplate(minutesTemplate, durationText, minutesLeftText, durationNumberText, minutesLeftNumberText, extraMinutesText)}";
-                break;
-            }
-            case <= 0 or >= 120:
-                return reply.Replace("  ", " ", StringComparison.Ordinal).Trim();
+            ["skill.singleSkill"] = inReport ? string.Empty : "commute",
+            ["skill.userPrefs.commute.mode"] = mode,
+            ["skill.commute.modeIsDriving"] = driving ? "true" : "false",
+            ["skill.commute.eventIsEarly"] = snapshot.EventIsEarly ? "true" : "false",
+            ["skill.commute.durationMins"] = duration.ToString(CultureInfo.InvariantCulture),
+            ["skill.commute.extraMins"] = extra.ToString(CultureInfo.InvariantCulture),
+            ["skill.commute.minsLeft"] = minutesLeft.ToString(CultureInfo.InvariantCulture),
+            ["skill.commute.departDT"] = departure,
+            ["skill.commute.arriveDT"] = SpokenTime(localTime.AddMinutes(snapshot.MinutesUntilWork))
+        };
+        var sections = new List<IDictionary<string, object?>>();
+        IDictionary<string, object?> Add(string kind, string mim)
+        {
+            sections.Add(ReportMims.Section(kind, ReportMims.Pick(mim, values, randomizer, localTime, speaker)));
+            return sections[^1];
         }
 
-        var departTemplate = ChooseCommuteDepartTimeTemplate(snapshot, catalog, mode);
-        if (!string.IsNullOrWhiteSpace(departTemplate))
-            reply =
-                $"{reply} {RenderCommuteTemplate(departTemplate, durationText, minutesLeftText, durationNumberText, minutesLeftNumberText, extraMinutesText)}";
+        if (!inReport && speaker is not null) Add("commute_speaker", "CommuteConfirmSpeaker");
+        var prefix = driving ? "CommuteDrive" : "CommuteTransport";
+        if (minutesLeft is > 120 or < -30) Add("commute", "CommuteNow");
+        else if (minutesLeft <= 0) Add("commute", prefix + (minutesLeft > -10 ? "Hurry" : "Late"));
+        else
+        {
+            var traffic = extra >= 15 ? "Terrible" : extra >= 5 ? "Poor" : "Normal";
+            var trip = Add("commute", prefix + traffic);
+            trip["anim_cat"] = "commute";
+            trip["anim_meta"] = $"commute-{traffic.ToLowerInvariant()}, no-eye-end";
+            Add("commute_depart", traffic == "Normal" ? "CommuteDepartTimeNormal" : "CommuteDepartTimeNotNormal")["commute_depart_time"] = departure;
+            if (minutesLeft < 30) Add("commute_left", "CommuteMinutesLeft");
+        }
 
-        return reply.Replace("  ", " ", StringComparison.Ordinal).Trim();
+        return sections;
     }
+
+    private static string SpokenTime(DateTimeOffset time) =>
+        time.ToString(time.Minute == 0 ? "h tt" : "h:mm tt", CultureInfo.InvariantCulture);
 
     private string ChooseCommuteAppSetupReply(JiboExperienceCatalog catalog)
     {
         return SelectLegacyReply(
             catalog.CommuteAppSetupReplies, "I need your commute settings before I can give you a commute report.");
-    }
-
-    private static string ChooseCommuteTemplate(
-        CommuteReportSnapshot snapshot,
-        JiboExperienceCatalog catalog,
-        string mode)
-    {
-        var minutesUntilWork = snapshot.MinutesUntilWork;
-        var extraMinutes = Math.Max(0, snapshot.ExtraMinutes);
-        var isLate = minutesUntilWork <= 0;
-        var isHurry = minutesUntilWork is > 0 and <= 10;
-        var isNormal = !isLate && !isHurry;
-        var isFarAway = minutesUntilWork is > 120 or < -30;
-        var hasTrafficSeverity = minutesUntilWork > 0;
-        var isTerrible = hasTrafficSeverity && extraMinutes >= 15;
-        var isPoor = hasTrafficSeverity && extraMinutes >= 5;
-
-        var loweredMode = mode.Trim().ToLowerInvariant();
-        var candidates = loweredMode switch
-        {
-            // Walking and biking have no traffic or transit lines of their own: say the trip and its time.
-            "walking" or "bicycling" when isHurry => catalog.CommuteDriveHurryReplies,
-            "walking" or "bicycling" when isLate && !isFarAway => ["If you left now, you'd be a little late."],
-            "walking" or "bicycling" =>
-                [snapshot.Summary is { Length: > 0 } trip
-                    ? $"{char.ToUpperInvariant(trip[0])}{trip[1..]} should take about ${{skill.commute.durationMins}} minutes."
-                    : "Your commute should take about ${skill.commute.durationMins} minutes."],
-            "transit" when isHurry => catalog.CommuteTransportHurryReplies,
-            "transit" when isLate => catalog.CommuteTransportLateReplies,
-            "transit" => catalog.CommuteTransportNormalReplies,
-            _ when isFarAway => catalog.CommuteNowReplies,
-            _ when isTerrible => catalog.CommuteDriveTerribleReplies,
-            _ when isPoor => catalog.CommuteDrivePoorReplies,
-            _ when isHurry => catalog.CommuteDriveHurryReplies,
-            _ when isLate => catalog.CommuteDriveLateReplies,
-            _ when isNormal => catalog.CommuteDriveNormalReplies,
-            _ => catalog.CommuteNowReplies
-        };
-
-        if (candidates.Count == 0)
-            return "For your commute, it should take about ${skill.commute.durationMins} minutes.";
-
-        var selected = ChooseShortestTemplate(candidates);
-        return string.IsNullOrWhiteSpace(selected)
-            ? "For your commute, it should take about ${skill.commute.durationMins} minutes."
-            : selected;
-    }
-
-    private static string ChooseCommuteDepartTimeTemplate(
-        CommuteReportSnapshot snapshot,
-        JiboExperienceCatalog catalog,
-        string mode)
-    {
-        var loweredMode = mode.Trim().ToLowerInvariant();
-        var templates = snapshot.MinutesUntilWork <= 0
-            ? catalog.CommuteDepartTimeNotNormalReplies
-            : catalog.CommuteDepartTimeNormalReplies;
-
-        if (templates.Count == 0) return string.Empty;
-
-        var selected = ChooseShortestTemplate(templates);
-        if (!string.IsNullOrWhiteSpace(selected)) return selected;
-
-        return loweredMode switch
-        {
-            "walking" => "If you leave at the usual time, that should work out fine.",
-            "transit" => "If you leave at the usual time, that should work out fine.",
-            _ => "If you leave at the usual time, that should work out fine."
-        };
-    }
-
-    private static string RenderCommuteTemplate(
-        string template,
-        string durationText,
-        string minutesLeftText,
-        string durationNumberText,
-        string minutesLeftNumberText,
-        string extraMinutesText)
-    {
-        return template
-            .Replace("${skill.commute.durationMins}", durationNumberText, StringComparison.OrdinalIgnoreCase)
-            .Replace("${skill.commute.minsLeft}", minutesLeftNumberText, StringComparison.OrdinalIgnoreCase)
-            .Replace("${skill.commute.extraMins}", extraMinutesText, StringComparison.OrdinalIgnoreCase)
-            .Replace("{duration}", durationText, StringComparison.OrdinalIgnoreCase)
-            .Replace("{minutes}", minutesLeftNumberText, StringComparison.OrdinalIgnoreCase)
-            .Replace("${speaker}", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("  ", " ", StringComparison.Ordinal)
-            .Trim();
-    }
-
-    private static string ResolveCommuteAnimationMeta(CommuteReportSnapshot snapshot)
-    {
-        var extraMinutes = Math.Max(0, snapshot.ExtraMinutes);
-        if (extraMinutes >= 15) return "commute-terrible, no-eye-end";
-        if (extraMinutes >= 5) return "commute-poor, no-eye-end";
-        return "commute-normal, no-eye-end";
-    }
-
-    private static string? ChooseShortestTemplate(IEnumerable<string> templates)
-    {
-        return templates
-            .Where(static template => !string.IsNullOrWhiteSpace(template))
-            .OrderBy(static template => template.Length)
-            .FirstOrDefault();
     }
 
     private static string BuildWeeklyForecastSpokenReply(
@@ -563,12 +464,6 @@ public sealed partial class JiboInteractionService
         return highTemperature < coldThreshold ? "Cold" : "Normal";
     }
 
-    private static string ChooseWeatherTemplate(IReadOnlyList<string> templates, string fallback)
-    {
-        var usableTemplates = templates.Where(static template => !string.IsNullOrWhiteSpace(template)).ToArray();
-        return usableTemplates.Length == 0 ? fallback : usableTemplates[0];
-    }
-
     private static string NormalizeLocationForSpeech(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return text;
@@ -586,107 +481,94 @@ public sealed partial class JiboInteractionService
             RegexOptions.CultureInvariant);
     }
 
-    private static string ChooseCommuteServiceDownReply(JiboExperienceCatalog catalog)
+    // Original report-skill CalendarMimLogic. In the report: the first thing on the calendar. Asked on its own: how many
+    // things, each of them (up to five) on its own card, and a last line.
+    private List<IDictionary<string, object?>> BuildCalendarSections(CalendarReportSnapshot snapshot, DateTimeOffset? localTime,
+        string? speaker, bool inReport, string? day)
     {
-        var template = ChooseWeatherTemplate(
-            catalog.CommuteServiceDownReplies,
-            "Sorry, commute information isn't available right now.");
-        return template.Trim();
-    }
-
-    private string BuildCalendarSpokenReply(CalendarReportSnapshot snapshot, JiboExperienceCatalog catalog)
-    {
-        string? template;
-        if (snapshot.EventSummaries.Count > 0 && snapshot.EventTimesOnAt.Count > 0)
+        var today = snapshot.EventSummaries.Zip(snapshot.EventTimesOnAt).ToArray();
+        // As CalendarParse: today's list starts with what is still to come.
+        if (localTime is { } now && day is null)
+            today = today.Where(item => StartOf(item.Second) is not { } start || start > now.TimeOfDay).ToArray();
+        var tomorrow = snapshot.TomorrowEventSummaries.Zip(snapshot.TomorrowEventTimesOnAt).ToArray();
+        var events = today.Length > 0 ? today : tomorrow;
+        var values = new Dictionary<string, string>
         {
-            var summary = snapshot.EventSummaries[0];
-            var time = snapshot.EventTimesOnAt[0];
-            template = ChooseCalendarTemplate(
-                catalog.CalendarReplies,
-                "calendar summary",
-                "Your calendar says ${skill.calendar.eventSummaries.shift()}, ${skill.calendar.eventTimesOnAt.shift()}.");
-            if (template.Contains("${skill.calendar.eventSummaries.shift()}", StringComparison.OrdinalIgnoreCase) ||
-                template.Contains("${skill.calendar.eventTimesOnAt.shift()}", StringComparison.OrdinalIgnoreCase))
-                return template
-                    .Replace("${skill.calendar.eventSummaries.shift()}", summary, StringComparison.OrdinalIgnoreCase)
-                    .Replace("${skill.calendar.eventTimesOnAt.shift()}", time, StringComparison.OrdinalIgnoreCase)
-                    .Replace("${speaker}", string.Empty, StringComparison.OrdinalIgnoreCase)
-                    .Replace("  ", " ", StringComparison.Ordinal)
-                    .Trim();
-
-            return $"Your calendar says {summary}, {time}.";
+            ["skill.singleSkill"] = inReport ? string.Empty : "calendar",
+            ["skill.calendar.numEventsToday"] = today.Length.ToString(CultureInfo.InvariantCulture),
+            ["skill.calendar.numEventsTomorrow"] = (day == "tomorrow" ? today : tomorrow).Length.ToString(CultureInfo.InvariantCulture)
+        };
+        var sections = new List<IDictionary<string, object?>>();
+        void Add(string kind, string mim, (string Summary, string Time)? card = null)
+        {
+            var section = ReportMims.Section(kind, ReportMims.Pick(mim, values, randomizer, localTime, speaker));
+            if (card is { } shown)
+                foreach (var (key, value) in BuildCalendarCard(shown.Summary, shown.Time))
+                    section[key] = value;
+            sections.Add(section);
         }
 
-        if (snapshot.TomorrowEventSummaries.Count <= 0) return ChooseCalendarNothingReply(catalog);
-
-        template = ChooseCalendarTemplate(
-            catalog.CalendarReplies,
-            "calendar tomorrow",
-            "Looking at your calendar, there's nothing scheduled for the rest of the day today. Here's what's going on tomorrow.");
-        if (template.Contains("tomorrow", StringComparison.OrdinalIgnoreCase))
-            return template
-                .Replace("${speaker}", string.Empty, StringComparison.OrdinalIgnoreCase)
-                .Replace("  ", " ", StringComparison.Ordinal)
-                .Trim();
-
-        return
-            $"Looking at your calendar, there's nothing scheduled for the rest of the day today. Here's what's going on tomorrow: {snapshot.TomorrowEventSummaries[0]}.";
-    }
-
-    private static string ChooseCalendarTemplate(
-        IReadOnlyList<string> templates,
-        string mode,
-        string fallback)
-    {
-        if (templates.Count == 0) return fallback;
-
-        var loweredMode = mode.Trim().ToLowerInvariant();
-        var filtered = templates.Where(template =>
+        if (inReport)
         {
-            var lowered = template.ToLowerInvariant();
-            return loweredMode switch
+            var afternoon = localTime is { Hour: >= 12 };
+            if (events.Length == 0 || today.Length == 0 && !afternoon)
             {
-                "calendar summary" => lowered.Contains("event", StringComparison.OrdinalIgnoreCase) ||
-                                      lowered.Contains("summary", StringComparison.OrdinalIgnoreCase),
-                "calendar tomorrow" => lowered.Contains("tomorrow", StringComparison.OrdinalIgnoreCase),
-                _ => true
-            };
-        }).ToList();
+                Add("calendar", afternoon ? "CalendarNothing" : "CalendarNothingToday");
+                return sections;
+            }
 
-        var selected = filtered.Count > 0
-            ? filtered.OrderBy(static template => template.Length).First()
-            : templates.OrderBy(static template => template.Length).FirstOrDefault();
+            // 9 AM is the original's usual start of work.
+            var early = events.Any(item => StartOf(item.Second) < TimeSpan.FromHours(9));
+            var fullDay = !early && events.Any(item => StartOf(item.Second) is null);
+            var first = events.First(item => StartOf(item.Second) is null == fullDay);
+            values["skill.calendar.event.summary"] = first.First;
+            values["skill.calendar.event.dateTime"] = Regex.Replace(first.Second, "^at ", string.Empty);
+            Add("calendar", (today.Length > 0 ? "CalendarEventToday" : "CalendarEventTomorrow") + (fullDay ? "FullDay" : ""), first);
+            if (early) Add("calendar_early", "CalendarEarlyEvent");
+            return sections;
+        }
 
-        return string.IsNullOrWhiteSpace(selected) ? fallback : selected;
+        if (events.Length == 0)
+        {
+            Add("calendar", "CalendarNothing");
+            return sections;
+        }
+
+        if (today.Length == 0) Add("calendar_tomorrow", "CalendarTomorrowOnly");
+        Add("calendar_count", today.Length == 0 || day == "tomorrow" ? "CalendarEventCountTomorrow" : "CalendarEventCountToday");
+        if (day is not null and not "tomorrow")
+            foreach (var key in new[] { "text", "esml" })
+                sections[^1][key] = Regex.Replace(sections[^1][key]!.ToString()!, @"\btoday\b", "on " + char.ToUpperInvariant(day[0]) + day[1..]);
+        for (var i = 0; i < Math.Min(events.Length, 5); i += 1)
+        {
+            var (summary, time) = events[i];
+            values["skill.calendar.eventSummaries"] = summary;
+            values["skill.calendar.eventTimesOnAt"] = time == "all day" ? "an all day event" : time;
+            Add("calendar_event", i > 0 && time == events[i - 1].Second ? "CalendarParallelEvent" : "CalendarSummaryAndTime", events[i]);
+        }
+
+        Add("calendar_outro", "CalendarOutro");
+        return sections;
     }
 
-    private string ChooseCalendarNothingReply(JiboExperienceCatalog catalog)
-    {
-        return catalog.CalendarNothingTodayReplies.Count > 0
-            ? randomizer.Choose(catalog.CalendarNothingTodayReplies)
-            : catalog.CalendarNothingReplies.Count > 0
-                ? randomizer.Choose(catalog.CalendarNothingReplies)
-                : "Looking at your calendar, I don't see anything scheduled today.";
-    }
+    // "at 9:15 a.m." as a time of day; an all-day event has none.
+    private static TimeSpan? StartOf(string timeOnAt) =>
+        Regex.Match(timeOnAt, @"(\d{1,2})(?::(\d{2}))? ([ap])\.m\.", RegexOptions.IgnoreCase) is { Success: true } match
+            ? new TimeSpan(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) % 12 + (match.Groups[3].Value.ToLowerInvariant() == "p" ? 12 : 0),
+                match.Groups[2].Success ? int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) : 0, 0)
+            : null;
 
-    private string ChooseCalendarServiceDownReply(JiboExperienceCatalog catalog)
-    {
-        return catalog.CalendarServiceDownReplies.Count > 0
-            ? randomizer.Choose(catalog.CalendarServiceDownReplies)
-            : "Looks like I can't access calendars right now. Sorry.";
-    }
-
-    private static IDictionary<string, object?> BuildCalendarSkillPayload(CalendarReportSnapshot? snapshot)
+    /// <summary>A report answer in parts, each spoken (and shown) as its own MIM.</summary>
+    private static JiboInteractionDecision BuildSectionedReport(string cloudSkill, List<IDictionary<string, object?>> sections)
     {
         var payload = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["skillId"] = "report-skill",
-            ["cloudSkill"] = "calendar"
+            ["cloudSkill"] = cloudSkill,
+            ["report_sections"] = sections,
+            ["esml"] = $"<speak>{string.Join(" ", sections.Select(static section => section["esml"]))}</speak>"
         };
-        if (snapshot is not { EventSummaries.Count: > 0, EventTimesOnAt.Count: > 0 }) return payload;
-        foreach (var (key, value) in BuildCalendarCard(snapshot.EventSummaries[0], snapshot.EventTimesOnAt[0]))
-            payload[key] = value;
-        return payload;
+        return new JiboInteractionDecision(cloudSkill, string.Join(" ", sections.Select(static section => section["text"])), "report-skill", payload);
     }
 
     private static Dictionary<string, object?> BuildCalendarCard(string summary, string timeOnAt)

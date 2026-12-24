@@ -124,14 +124,12 @@ public sealed partial class JiboInteractionService
     private ReportLine PickNewsLine(string mim, string name = "newsCategory", string value = "") =>
         ReportMims.Pick(mim, new Dictionary<string, string> { [name] = value }, randomizer, null);
 
-    private static IDictionary<string, object?> NewsSection(string kind, ReportLine line) =>
-        new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["kind"] = kind,
-            ["text"] = line.Text,
-            ["esml"] = line.Esml,
-            ["hold_timeout"] = 6
-        };
+    private static IDictionary<string, object?> NewsSection(string kind, ReportLine line)
+    {
+        var section = ReportMims.Section(kind, line);
+        section["hold_timeout"] = 6;
+        return section;
+    }
 
     private static FilteredNewsHeadlines FilterNewsHeadlinesForJibo(IReadOnlyList<NewsHeadline> sourceHeadlines)
     {
