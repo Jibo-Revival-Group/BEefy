@@ -160,7 +160,10 @@ public sealed class NativeGrammar
                 entities[stem.Constraints[0].GetProperty("name").GetString()!] = thing.Value;
             }
         }
-        return new(resultIntent, resultSkill, StringValue(entities, "domain"), rules is { Count: > 0 } ? rules : ["launch"],
+        // As pegasus RobustParserClient: only the rule that matched. Naming the open globals too made the robot end the
+        // skill's listen and launch Nimbus, which said "Something went wrong there" to a "hi" after Jibo's greeting.
+        return new(resultIntent, resultSkill, StringValue(entities, "domain"),
+            launch ? rules is { Count: > 0 } ? rules : ["launch"] : [bestGrammar.Name],
             StringValue(best.Values, "priority"), entities);
     }
 

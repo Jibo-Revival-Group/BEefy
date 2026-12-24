@@ -5948,6 +5948,53 @@ public sealed class JiboWebSocketServiceTests
         Assert.Equal(heard, listen.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
     }
 
+    // The answer to Jibo's own greeting goes back to the greeting: the rule that heard it, and no global one (the robot
+    // takes that as a new request, opens Nimbus and says "Something went wrong there").
+    [Theory]
+    [InlineData("greetings/proactive_general_statement", "hi", "returned")]
+    [InlineData("greetings/proactive_general_question", "hi", "returned")]
+    [InlineData("greetings/proactive_general_question", "not great", "bad")]
+    [InlineData("greetings/proactive_playful_statement", "hello", "returned")]
+    [InlineData("greetings/proactive_playful_question", "hi", "returned")]
+    [InlineData("greetings/proactive_morning_statement", "good morning", "returned")]
+    [InlineData("greetings/proactive_morning_question", "hi", "returned")]
+    [InlineData("greetings/greetings_hello", "hi", "hello")]
+    public async Task AnswerToAGreeting_GoesBackToTheGreeting(string rule, string heard, string intent)
+    {
+        using var listen = JsonDocument.Parse((await AnswerSkillListenAsync(rule, heard))[0].Text!);
+        var data = listen.RootElement.GetProperty("data");
+        Assert.Equal(intent, data.GetProperty("nlu").GetProperty("intent").GetString());
+        Assert.Equal([rule], data.GetProperty("nlu").GetProperty("rules").EnumerateArray().Select(r => r.GetString()!));
+        Assert.Equal(rule, data.GetProperty("match").GetProperty("rule").GetString());
+    }
+
+    // A robot command said while a skill listens is the robot's. A match without a skill opens Nimbus, so then a
+    // SKILL_ACTION has to follow.
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("go to sleep")]
+    [InlineData("turn it up")]
+    public async Task RobotCommandWhileASkillListens_LaunchesNoSilentNimbus(string heard)
+    {
+        var replies = await AnswerSkillListenAsync("greetings/proactive_general_question", heard);
+        using var listen = JsonDocument.Parse(replies[0].Text!);
+        var match = listen.RootElement.GetProperty("data").GetProperty("match");
+        Assert.True(match.ValueKind == JsonValueKind.Null || match.GetProperty("skillID").ValueKind == JsonValueKind.String ||
+                    replies.Any(r => ReadReplyType(r) == "SKILL_ACTION"), replies[0].Text);
+    }
+
+    private async Task<IReadOnlyList<WebSocketReply>> AnswerSkillListenAsync(string rule, string heard)
+    {
+        Task<IReadOnlyList<WebSocketReply>> Send(string text) => _service.HandleMessageAsync(new WebSocketMessageEnvelope
+        {
+            HostName = "neo-hub.jibo.com", Path = "/listen", Kind = "neo-hub-listen", Token = $"hub-skill-{rule}-{heard}", Text = text
+        });
+        Assert.Empty(await Send($$$"""{"type":"LISTEN","transID":"trans-skill-listen","data":{"hotphrase":false,"rules":["{{{rule}}}","globals/gui_nav","globals/mim_repeat","globals/global_commands_launch"]}}"""));
+        var replies = await Send($$$"""{"type":"CLIENT_ASR","transID":"trans-skill-listen","data":{"text":"{{{heard}}}"}}""");
+        Assert.Equal("LISTEN", ReadReplyType(replies[0]));
+        return replies;
+    }
+
     [Fact]
     public async Task ListenSetupWithoutTranscript_ReturnsPendingInsteadOfFinalizingTurn()
     {

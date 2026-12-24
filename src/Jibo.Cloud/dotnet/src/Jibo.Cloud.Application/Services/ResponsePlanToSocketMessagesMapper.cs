@@ -315,7 +315,8 @@ public sealed class ResponsePlanToSocketMessagesMapper
                                 plan.IntentName?.StartsWith("personal_report", StringComparison.Ordinal) == true
             };
         }
-        else if (isStopCommand || isUnmatchedLaunch || (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))
+        else if (isStopCommand || isUnmatchedLaunch || (nativeContextual && nativeParse!.Rules.Contains("globals/global_commands_launch")) ||
+                 (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))
         {
             // As Pegasus (no IR match on a launch listen): a null match leaves a global stop or a gui command ("start
             // the stopwatch" parses as gui_nav beginning) to the robot's globals (SSM onGlobalParse: the skill's own
