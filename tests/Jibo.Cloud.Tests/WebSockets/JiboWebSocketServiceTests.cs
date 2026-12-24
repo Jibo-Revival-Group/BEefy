@@ -3486,7 +3486,7 @@ public sealed class JiboWebSocketServiceTests
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
         Assert.Equal("how old are you",
             listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
-        Assert.Equal("robot_how_old_are_you",
+        Assert.Equal("howDescriptorIsJibo",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
         Assert.Equal("@be/nimbus",
             listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skillID").GetString());
@@ -3548,7 +3548,7 @@ public sealed class JiboWebSocketServiceTests
         Assert.Equal(3, replies.Count);
         Assert.Equal("SKILL_ACTION", ReadReplyType(replies[2]));
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
-        Assert.Equal("robot_favorite_color",
+        Assert.Equal("doesJiboHaveFavorite",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
         Assert.Equal("@be/nimbus",
             listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skillID").GetString());

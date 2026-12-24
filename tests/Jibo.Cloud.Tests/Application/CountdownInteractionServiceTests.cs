@@ -32,6 +32,9 @@ public sealed class CountdownInteractionServiceTests
     [InlineData("how many days until christmas")]
     [InlineData("how long till christmas")]
     [InlineData("when is christmas")]
+    [InlineData("how many days is it until christmas")]
+    [InlineData("how many more days until christmas")]
+    [InlineData("how many days are left till christmas")]
     public async Task BuildDecisionAsync_Holiday_IsAnsweredTheOriginalWay(string transcript)
     {
         var service = CreateService(LoadCatalog());
@@ -54,6 +57,37 @@ public sealed class CountdownInteractionServiceTests
             Assert.Equal(("whenIsHoliday", "@be/clock"), (decision.IntentName, decision.SkillName));
             Assert.Equal("christmas", Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(decision.SkillPayload!["nluEntities"])["holiday"]);
         }
+    }
+
+    [Theory]
+    [InlineData("when is christmas eve")]
+    [InlineData("how long until christmas eve")]
+    public async Task BuildDecisionAsync_ChristmasEve_IsToday(string transcript)
+    {
+        var decision = await CreateService(LoadCatalog()).BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = transcript, NormalizedTranscript = transcript, FirmwareVersion = "3.2.2",
+            Attributes = new Dictionary<string, object?>
+            {
+                ["context"] = """{"runtime":{"location":{"iso":"2026-12-24T12:00:00-05:00"}}}"""
+            }
+        });
+        Assert.Equal("It's today! Today is Christmas Eve.", decision.ReplyText);
+    }
+
+    [Fact]
+    public async Task BuildDecisionAsync_HeyJiboWhileAnAnswerIsOpen_StillReachesTheOriginalGrammar()
+    {
+        var decision = await CreateService(LoadCatalog()).BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = "when is christmas eve", NormalizedTranscript = "when is christmas eve", FirmwareVersion = "3.2.2",
+            Attributes = new Dictionary<string, object?>
+            {
+                ["listenHotphrase"] = true,
+                ["context"] = """{"skill":{"id":"@be/nimbus"},"runtime":{"location":{"iso":"2026-12-24T12:00:00-05:00"}}}"""
+            }
+        });
+        Assert.Equal("countdown", decision.IntentName);
     }
 
     [Fact]

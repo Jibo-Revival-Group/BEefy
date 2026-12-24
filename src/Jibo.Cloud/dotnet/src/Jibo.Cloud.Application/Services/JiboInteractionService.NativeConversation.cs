@@ -20,7 +20,8 @@ public sealed partial class JiboInteractionService
             && NativeCommandRegistry.Instance.LocalSkills.Contains(clientSkill);
         if (semanticIntent is not ("chat" or "native_command") && !explicitLocal && clientSkill is not ("example-skill" or "template-skill")
             && !(isSkillOwnedListen && semanticIntent == "skill_listen") || isYesNoTurn) return null;
-        if (SkillListenOwnership.IsCloudOwnedFollowUp(turn) &&
+        // "Hey Jibo" starts a new request even while the last answer is still open.
+        if (!SkillListenOwnership.ReadListenHotphrase(turn) && SkillListenOwnership.IsCloudOwnedFollowUp(turn) &&
             NativeConversationValue.Read(turn.Attributes, "chitchatNativeState")?.ToString() != "color") return null;
 
         if (isSkillOwnedListen && (TranscriptHeuristics.IsLikelyPromptEchoTranscript(transcript.ToLowerInvariant())

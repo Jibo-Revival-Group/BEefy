@@ -24,17 +24,9 @@ public static class HowLongUntilCommandParser
         "okay jibo"
     ];
 
-    private static readonly string[] PrefixPatterns =
-    [
-        "how many days until",
-        "how many days till",
-        "how long until",
-        "how long till",
-        "days until",
-        "days till",
-        "time until",
-        "time till"
-    ];
+    private static readonly Regex CountdownPrefix = new(
+        @"^(?:how (?:long|much longer|many (?:more )?days)(?: (?:is it|are there|are left|left))?|days|time) (?:until|till) (?<target>.+)$",
+        RegexOptions.CultureInvariant);
 
     public static bool TryParse(string? transcript, out string? targetPhrase)
     {
@@ -42,16 +34,9 @@ public static class HowLongUntilCommandParser
         var normalized = NormalizeCommandPhrase(transcript);
         if (string.IsNullOrWhiteSpace(normalized)) return false;
 
-        foreach (var prefix in PrefixPatterns)
-        {
-            if (!normalized.StartsWith($"{prefix} ", StringComparison.Ordinal))
-                continue;
-
-            targetPhrase = CleanTargetPhrase(normalized[(prefix.Length + 1)..]);
-            return !string.IsNullOrWhiteSpace(targetPhrase);
-        }
-
-        return false;
+        if (CountdownPrefix.Match(normalized) is not { Success: true } match) return false;
+        targetPhrase = CleanTargetPhrase(match.Groups["target"].Value);
+        return !string.IsNullOrWhiteSpace(targetPhrase);
     }
 
     private static string? CleanTargetPhrase(string value)
