@@ -218,8 +218,7 @@ public sealed class JiboWebSocketServiceTests
             listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
         Assert.Equal("emotionQuery",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
-        Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises")
-            .GetBoolean());
+        Assert.False(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises").GetBoolean());
 
         using var eosPayload = JsonDocument.Parse(replies[1].Text!);
         Assert.True(eosPayload.RootElement.TryGetProperty("ts", out _));
@@ -317,8 +316,7 @@ public sealed class JiboWebSocketServiceTests
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
         Assert.Equal("cloud_version",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
-        Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises")
-            .GetBoolean());
+        Assert.False(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises").GetBoolean());
 
         using var skillPayload = JsonDocument.Parse(replies[2].Text!);
         var esml = skillPayload.RootElement
@@ -1662,8 +1660,7 @@ public sealed class JiboWebSocketServiceTests
             listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skillID").GetString());
         Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("launch")
             .GetBoolean());
-        Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises")
-            .GetBoolean());
+        Assert.False(listenPayload.RootElement.GetProperty("data").GetProperty("match").TryGetProperty("skipSurprises", out _));
         Assert.Equal("timer",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("entities")
                 .GetProperty("domain").GetString());

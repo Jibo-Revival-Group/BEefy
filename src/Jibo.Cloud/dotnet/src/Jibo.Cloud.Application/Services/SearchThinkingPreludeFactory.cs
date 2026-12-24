@@ -58,8 +58,7 @@ public static class SearchThinkingPreludeFactory
                 {
                     ["skillID"] = AnswerSkillId,
                     ["launch"] = true,
-                    ["onRobot"] = false,
-                    ["skipSurprises"] = true
+                    ["onRobot"] = false
                 }
             }
         };

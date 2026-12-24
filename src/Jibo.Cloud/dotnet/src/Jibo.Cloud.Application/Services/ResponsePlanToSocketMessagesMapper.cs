@@ -242,6 +242,8 @@ public sealed class ResponsePlanToSocketMessagesMapper
         // Stock jetstream skill-switch uses match.skillID, not nlu.skill. Hotphrase + Nimbus
         // context suppresses delayed SKILL_REDIRECT, so the initial LISTEN match must carry
         // the on-robot skill or Nimbus will never leave idle.
+        // No skipSurprises on a launch, as Pegasus: the robot follows a finished skill with @be/surprises (date fact,
+        // word of the day, report offer), which keeps its own once-a-day limits.
         object? listenMatch;
         if (isSleepCommand || nativeGlobal)
         {
@@ -265,8 +267,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 score = 0.95,
                 skillID = "@be/greetings",
                 onRobot = true,
-                cloudSkill,
-                skipSurprises = true
+                cloudSkill
             };
         }
         else if (isAnswerCloudSkill || isPerformanceCloudLaunch)
@@ -275,8 +276,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
             {
                 skillID = isPerformanceCloudLaunch ? "chitchat-skill" : SearchThinkingPreludeFactory.AnswerSkillId,
                 launch = true,
-                onRobot = false,
-                skipSurprises = true
+                onRobot = false
             };
         }
         else if (!string.IsNullOrWhiteSpace(localOnRobotSkillId))
@@ -289,8 +289,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 skillID = localOnRobotSkillId,
                 onRobot = true,
                 launch = true,
-                cloudSkill,
-                skipSurprises = true
+                cloudSkill
             };
         }
         else if (shouldEmitCloudSpeak)
@@ -304,7 +303,9 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 onRobot = false,
                 launch = true,
                 cloudSkill = string.IsNullOrWhiteSpace(cloudSkill) ? "chitchat-skill" : cloudSkill,
-                skipSurprises = true
+                // Pegasus offered no personal report within 7 hours of any report-skill launch; the robot's own
+                // offer only knows about full reports.
+                skipSurprises = isReportSkillLaunch
             };
         }
         else if (isStopCommand || (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))
@@ -324,8 +325,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 score = 0.95,
                 skillID = (string?)null,
                 onRobot = (bool?)null,
-                cloudSkill,
-                skipSurprises = true
+                cloudSkill
             };
         }
 
@@ -1474,8 +1474,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 {
                     skillID = skillId,
                     onRobot = true,
-                    launch = true,
-                    skipSurprises = true
+                    launch = true
                 },
                 asr = new
                 {
