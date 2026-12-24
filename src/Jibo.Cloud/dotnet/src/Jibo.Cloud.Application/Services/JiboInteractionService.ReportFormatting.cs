@@ -15,10 +15,15 @@ public sealed partial class JiboInteractionService
             .Replace("\"", "&quot;", StringComparison.Ordinal);
     }
 
-    private static (string Comment, string? HighLow) BuildWeatherSpokenReply(
+    // Original report-skill WeatherMimLogic: intro, what the sky does (with a remark, or how it changed since yesterday),
+    // then the high and low (or how much warmer or colder it got). The sentence about the sky keeps 5x1's place and
+    // current temperature, where DarkSky's summary used to be.
+    private (ReportLine Comment, ReportLine? HighLow) BuildWeatherLines(
         WeatherReportSnapshot snapshot,
+        WeatherReportSnapshot? yesterday,
         WeatherDateEntity weatherDate,
-        JiboExperienceCatalog catalog)
+        DateTimeOffset? referenceLocalTime,
+        bool inReport)
     {
         var unit = snapshot.UseCelsius ? "Celsius" : "Fahrenheit";
         var summary = string.IsNullOrWhiteSpace(snapshot.Summary)
@@ -27,77 +32,64 @@ public sealed partial class JiboInteractionService
         var location = string.IsNullOrWhiteSpace(snapshot.LocationName)
             ? "your area"
             : NormalizeLocationForSpeech(snapshot.LocationName);
-
-        if (weatherDate.ForecastDayOffset > 0)
+        var day = weatherDate.ForecastDayOffset;
+        var leadIn = string.IsNullOrWhiteSpace(weatherDate.ForecastLeadIn) ? "Tomorrow" : weatherDate.ForecastLeadIn;
+        var ranges = new[]
         {
-            if (weatherDate.ForecastDayOffset != 1)
+            snapshot.HighTemperature is { } highest ? $"a high near {highest} degrees {unit}" : null,
+            snapshot.LowTemperature is { } lowest ? $"a low around {lowest} degrees {unit}" : null
+        }.OfType<string>().ToArray();
+        var high = snapshot.HighTemperature ?? snapshot.Temperature;
+        var low = snapshot.LowTemperature ?? snapshot.Temperature;
+        var icon = ResolveWeatherAnimationIcon(snapshot, referenceLocalTime, day);
+        var values = new Dictionary<string, string>
+        {
+            ["skill.weather.icon"] = icon,
+            ["skill.weather.onlyWeatherActive"] = inReport ? "false" : "true",
+            ["skill.weather.summary"] = day switch
             {
-                var highText = snapshot.HighTemperature is null
-                    ? null
-                    : $"a high near {snapshot.HighTemperature.Value} degrees {unit}";
-                var lowText = snapshot.LowTemperature is null
-                    ? null
-                    : $"a low around {snapshot.LowTemperature.Value} degrees {unit}";
-                var tempRange = highText is null && lowText is null
-                    ? string.Empty
-                    : highText is not null && lowText is not null
-                        ? $" with {highText} and {lowText}"
-                        : $" with {highText ?? lowText}";
-                var forecastLeadIn = string.IsNullOrWhiteSpace(weatherDate.ForecastLeadIn)
-                    ? "Tomorrow"
-                    : weatherDate.ForecastLeadIn;
-                return ($"Let's look at the weather. {forecastLeadIn} in {location}, it looks {summary}{tempRange}.", null);
+                <= 0 => $"In {location}, it's {summary} and {snapshot.Temperature} degrees {unit}.",
+                1 => $"{leadIn} in {location}, it looks {summary}.",
+                _ => $"{leadIn} in {location}, it looks {summary}{(ranges.Length == 0 ? "" : " with " + string.Join(" and ", ranges))}."
             }
-
-            var highValue = snapshot.HighTemperature ?? snapshot.Temperature;
-            var lowValue = snapshot.LowTemperature ?? snapshot.Temperature;
-            var introTemplate = ChooseWeatherTemplate(
-                catalog.WeatherTomorrowIntroReplies,
-                "Let's look at the weather.");
-            var highLowTemplate = ChooseWeatherTemplate(
-                catalog.WeatherTomorrowHighLowReplies,
-                "Tomorrow's high will be ${skill.weather.tomorrow.highTemp} and the low will be ${skill.weather.tomorrow.lowTemp}.");
-            var intro = RenderWeatherTemplate(
-                introTemplate,
-                location,
-                summary,
-                highValue,
-                lowValue,
-                unit,
-                weatherDate.ForecastLeadIn ?? string.Empty);
-            var highLow = RenderWeatherTemplate(
-                highLowTemplate,
-                location,
-                summary,
-                highValue,
-                lowValue,
-                unit,
-                weatherDate.ForecastLeadIn ?? string.Empty);
-            var forecastSentenceLeadIn = string.IsNullOrWhiteSpace(weatherDate.ForecastLeadIn)
-                ? "Tomorrow"
-                : weatherDate.ForecastLeadIn;
-            return ($"{intro} {forecastSentenceLeadIn} in {location}, it looks {summary}.", highLow);
+        };
+        foreach (var name in new[] { "today", "tomorrow" })
+        {
+            values[$"skill.weather.{name}.highTemp"] = high.ToString(CultureInfo.InvariantCulture);
+            values[$"skill.weather.{name}.lowTemp"] = low.ToString(CultureInfo.InvariantCulture);
         }
 
-        var currentIntro = RenderWeatherTemplate(
-            ChooseWeatherTemplate(catalog.WeatherIntroReplies, "For your weather."),
-            location,
-            summary,
-            snapshot.Temperature,
-            snapshot.Temperature,
-            unit,
-            string.Empty);
-        var currentHighLow = RenderWeatherTemplate(
-            ChooseWeatherTemplate(
-                catalog.WeatherTodayHighLowReplies,
-                "Today's high is ${skill.weather.today.highTemp}, and the low is ${skill.weather.today.lowTemp}."),
-            location,
-            summary,
-            snapshot.HighTemperature ?? snapshot.Temperature,
-            snapshot.LowTemperature ?? snapshot.Temperature,
-            unit,
-            string.Empty);
-        return ($"{currentIntro} In {location}, it's {summary} and {snapshot.Temperature} degrees {unit}.", currentHighLow);
+        ReportLine Pick(string mim) => ReportMims.Pick(mim, values, randomizer, referenceLocalTime);
+        var intro = Pick(day == 1 ? "WeatherIntroTomorrow" : "WeatherIntro");
+        var sky = Pick((yesterday is null ? null : WeatherChangeMim(ResolveWeatherAnimationIcon(yesterday, null, -1), icon))
+                       ?? $"WeatherComment{ResolveWeatherPromptToken(icon)}");
+        return (sky with { Esml = $"{intro.Esml} {sky.Esml}" },
+            day > 1 ? null : Pick(day == 1 ? "WeatherTomorrowHighLow" : TemperatureChangeMim(yesterday?.HighTemperature, high, snapshot.UseCelsius) ?? "WeatherTodayHighLow"));
+    }
+
+    private static string? WeatherChangeMim(string yesterday, string today)
+    {
+        static string? Sky(string icon) => icon switch
+        {
+            "clear-day" or "clear-night" => "Clear", "rain" or "snow" or "sleet" => "Wet", "cloudy" => "Cloudy", _ => null
+        };
+        return (Sky(yesterday), Sky(today)) switch
+        {
+            ("Cloudy", "Clear") => "WeatherChangeCloudyClear",
+            ("Wet", "Clear") => "WeatherChangeWetClear",
+            ("Cloudy", "Wet") => "WeatherChangeCloudyWet",
+            ("Clear", "Wet") => "WeatherChangeClearWet",
+            _ => null
+        };
+    }
+
+    private static string? TemperatureChangeMim(int? yesterdayHigh, int todayHigh, bool useCelsius)
+    {
+        var change = todayHigh - yesterdayHigh;
+        var limit = useCelsius ? 6 : 10;
+        if (change >= limit) return todayHigh >= (useCelsius ? 29 : 85) ? "WeatherTodayHotter" : "WeatherTodayWarmer";
+        if (change <= -limit) return todayHigh <= (useCelsius ? 4 : 40) ? "WeatherTodayColder" : "WeatherTodayCooler";
+        return null;
     }
 
     private static string BuildCommuteSpokenReply(
@@ -453,10 +445,11 @@ public sealed partial class JiboInteractionService
         string spokenReply,
         WeatherReportSnapshot snapshot,
         DateTimeOffset? referenceLocalTime,
-        string? comment = null,
-        string? highLow = null)
+        ReportLine? comment = null,
+        ReportLine? highLow = null,
+        int forecastDayOffset = 0)
     {
-        var weatherIcon = ResolveWeatherAnimationIcon(snapshot, referenceLocalTime);
+        var weatherIcon = ResolveWeatherAnimationIcon(snapshot, referenceLocalTime, forecastDayOffset);
         var promptToken = ResolveWeatherPromptToken(weatherIcon);
         var highTemperature = snapshot.HighTemperature ?? snapshot.Temperature;
         var lowTemperature = snapshot.LowTemperature ?? snapshot.Temperature;
@@ -468,10 +461,11 @@ public sealed partial class JiboInteractionService
             ["skillId"] = "report-skill",
             ["cloudSkill"] = "weather",
             ["esml"] =
+                comment is not null ? $"<speak>{comment.Esml} {highLow?.Esml}</speak>" :
                 $"<speak><anim cat='weather' meta='{weatherIcon}' nonBlocking='true' /><break size='0.35'/><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeForEsml(spokenReply)}</es></speak>",
-            ["mim_id"] = $"WeatherComment{promptToken}",
+            ["mim_id"] = comment?.MimId ?? $"WeatherComment{promptToken}",
             ["mim_type"] = "announcement",
-            ["prompt_id"] = $"WeatherComment{promptToken}_AN_13",
+            ["prompt_id"] = comment?.PromptId ?? $"WeatherComment{promptToken}_AN_13",
             ["prompt_sub_category"] = "AN",
             ["weather_view_enabled"] = true,
             ["weather_view_kind"] = "weatherHiLo",
@@ -484,23 +478,23 @@ public sealed partial class JiboInteractionService
             ["weather_unit"] = temperatureUnit,
             ["weather_theme"] = temperatureBand
         };
-        if (!string.IsNullOrWhiteSpace(highLow))
+        if (comment is not null && highLow is not null)
         {
-            payload["weather_comment_esml"] =
-                $"<speak><anim cat='weather' meta='{weatherIcon}' nonBlocking='true' /><break size='0.5'/><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeForEsml(comment ?? string.Empty)}</es></speak>";
-            payload["weather_high_low_esml"] =
-                $"<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>{EscapeForEsml(highLow)}</es></speak>";
-            payload["weather_high_low_mim_id"] = "WeatherTodayHighLow";
-            payload["weather_high_low_prompt_id"] = "WeatherTodayHighLow_AN_01";
+            payload["weather_comment_esml"] = comment.Speak;
+            payload["weather_high_low_esml"] = highLow.Speak;
+            payload["weather_high_low_mim_id"] = highLow.MimId;
+            payload["weather_high_low_prompt_id"] = highLow.PromptId;
         }
         return payload;
     }
 
     private static string ResolveWeatherAnimationIcon(
         WeatherReportSnapshot snapshot,
-        DateTimeOffset? referenceLocalTime)
+        DateTimeOffset? referenceLocalTime,
+        int forecastDayOffset = 0)
     {
-        var isDaytime = (referenceLocalTime ?? DateTimeOffset.UtcNow).Hour is >= 6 and < 18;
+        // Original WeatherMimLogic: day from 3 AM to 6 PM; another day's weather is its daytime weather.
+        var isDaytime = forecastDayOffset != 0 || (referenceLocalTime ?? DateTimeOffset.UtcNow).Hour is > 2 and < 18;
         var normalized = NormalizeCommandPhrase(
             $"{snapshot.Condition ?? string.Empty} {snapshot.Summary ?? string.Empty}");
 
@@ -573,51 +567,6 @@ public sealed partial class JiboInteractionService
     {
         var usableTemplates = templates.Where(static template => !string.IsNullOrWhiteSpace(template)).ToArray();
         return usableTemplates.Length == 0 ? fallback : usableTemplates[0];
-    }
-
-    private static string RenderWeatherTemplate(
-        string template,
-        string location,
-        string summary,
-        int? highTemperature,
-        int? lowTemperature,
-        string unit,
-        string forecastLeadIn)
-    {
-        var rendered = template
-            .Replace("${skill.weather.today.highTemp}",
-                highTemperature?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
-                StringComparison.OrdinalIgnoreCase)
-            .Replace("${skill.weather.today.lowTemp}",
-                lowTemperature?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
-                StringComparison.OrdinalIgnoreCase)
-            .Replace("${skill.weather.tomorrow.highTemp}",
-                highTemperature?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
-                StringComparison.OrdinalIgnoreCase)
-            .Replace("${skill.weather.tomorrow.lowTemp}",
-                lowTemperature?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
-                StringComparison.OrdinalIgnoreCase)
-            .Replace("${skill.weather.summary}", summary, StringComparison.OrdinalIgnoreCase)
-            .Replace("${skill.weather.location}", location, StringComparison.OrdinalIgnoreCase)
-            .Replace("${skill.weather.prefix}",
-                string.IsNullOrWhiteSpace(forecastLeadIn) ? string.Empty : forecastLeadIn,
-                StringComparison.OrdinalIgnoreCase)
-            .Replace("{high}", highTemperature?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
-                StringComparison.OrdinalIgnoreCase)
-            .Replace("{low}", lowTemperature?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
-                StringComparison.OrdinalIgnoreCase)
-            .Replace("{unit}", unit, StringComparison.OrdinalIgnoreCase)
-            .Trim();
-
-        return rendered;
-    }
-
-    private static string ChooseWeatherServiceDownReply(JiboExperienceCatalog catalog)
-    {
-        var template = ChooseWeatherTemplate(
-            catalog.WeatherServiceDownReplies,
-            "I can't access weather info right now, sorry.");
-        return template.Trim();
     }
 
     private static string NormalizeLocationForSpeech(string text)

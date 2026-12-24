@@ -442,7 +442,7 @@ public sealed partial class JiboInteractionService
             semanticIntent,
             lowered,
             catalog,
-            BuildWeatherReportDecisionAsync,
+            BuildWeatherReportSectionAsync,
             BuildCalendarReportDecisionAsync,
             BuildCommuteReportDecisionAsync,
             (turnContext, ct) => BuildNewsDecisionAsync(turnContext, string.Empty, catalog, ct, includeOutro: false),

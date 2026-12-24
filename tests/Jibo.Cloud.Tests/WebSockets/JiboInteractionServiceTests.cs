@@ -2566,7 +2566,7 @@ public sealed class JiboInteractionServiceTests
         Assert.Contains("Sure alex. Here it is.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Weather.", decision.ReplyText, StringComparison.Ordinal);
         Assert.Contains(
-            "For your weather. In Boston, U.S., it's light rain and 61 degrees Fahrenheit. Today's high is 65, and the low is 54.",
+            "First let's check in with the meteorology department. In Boston, U.S., it's light rain and 61 degrees Fahrenheit.",
             decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("And that's it.", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("what's new in the news", decision.ReplyText, StringComparison.OrdinalIgnoreCase);
@@ -2580,13 +2580,13 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("personal_report", decision.SkillPayload["cloudSkill"]);
         Assert.Equal(true, decision.SkillPayload["weather_view_enabled"]);
         Assert.Equal("runtime-personal-report", decision.SkillPayload["mim_id"]);
-        Assert.Contains("For your weather.", decision.SkillPayload["personal_report_report_text"]?.ToString(),
+        Assert.Contains("meteorology department.", decision.SkillPayload["personal_report_report_text"]?.ToString(),
             StringComparison.OrdinalIgnoreCase);
         var sections = Assert.IsAssignableFrom<IReadOnlyList<IDictionary<string, object?>>>(
             decision.SkillPayload["personal_report_sections"]);
         Assert.Contains(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "kickoff_weather", StringComparison.OrdinalIgnoreCase) &&
-            section["text"]?.ToString()?.Contains("For your weather.", StringComparison.OrdinalIgnoreCase) == true);
+            section["text"]?.ToString()?.Contains("meteorology department.", StringComparison.OrdinalIgnoreCase) == true);
         Assert.Contains(sections, static section =>
             string.Equals(section["kind"]?.ToString(), "news", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(section["kind"]?.ToString(), "news_intro", StringComparison.OrdinalIgnoreCase) ||
@@ -3022,9 +3022,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal(54, decision.SkillPayload["weather_low"]);
         Assert.Equal("F", decision.SkillPayload["weather_unit"]);
         Assert.Equal("Normal", decision.SkillPayload["weather_theme"]);
-        Assert.Equal(
-            "For your weather. In Boston, U.S., it's light rain and 61 degrees Fahrenheit. Today's high is 65, and the low is 54.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Boston, U.S., it's light rain and 61 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 65, and the low is 54.", decision.ReplyText);
         Assert.NotNull(provider.LastRequest);
         Assert.False(provider.LastRequest!.IsTomorrow);
         Assert.Equal(0, provider.LastRequest.ForecastDayOffset);
@@ -3049,9 +3048,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.True(provider.LastRequest?.IsTomorrow);
         Assert.Equal(1, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "First, the weather tomorrow. Tomorrow in Chicago, U.S., it looks mostly cloudy. Tomorrow's high will be 74 and the low will be 60.",
-            decision.ReplyText);
+        Assert.StartsWith("Weather predictions for tomorrow. Tomorrow in Chicago, U.S., it looks mostly cloudy.", decision.ReplyText);
+        Assert.EndsWith("Tomorrow's high will be 74 and the low will be 60.", decision.ReplyText);
     }
 
     [Fact]
@@ -3073,9 +3071,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Seattle", provider.LastRequest?.LocationQuery);
         Assert.False(provider.LastRequest?.IsTomorrow);
         Assert.Equal(0, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "For your weather. In Seattle, U.S., it's light rain and 58 degrees Fahrenheit. Today's high is 61, and the low is 52.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Seattle, U.S., it's light rain and 58 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 61, and the low is 52.", decision.ReplyText);
     }
 
     [Fact]
@@ -3097,9 +3094,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Paris", provider.LastRequest?.LocationQuery);
         Assert.False(provider.LastRequest?.IsTomorrow);
         Assert.Equal(0, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "For your weather. In Paris, FR, it's overcast clouds and 66 degrees Fahrenheit. Today's high is 70, and the low is 60.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Paris, FR, it's overcast clouds and 66 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 70, and the low is 60.", decision.ReplyText);
     }
 
     [Fact]
@@ -3121,9 +3117,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Redmond Oregon", provider.LastRequest?.LocationQuery);
         Assert.False(provider.LastRequest?.IsTomorrow);
         Assert.Equal(0, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "For your weather. In Redmond, U.S., it's clear sky and 63 degrees Fahrenheit. Today's high is 66, and the low is 52.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Redmond, U.S., it's clear sky and 63 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 66, and the low is 52.", decision.ReplyText);
     }
 
     [Fact]
@@ -3145,9 +3140,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("New York City", provider.LastRequest?.LocationQuery);
         Assert.True(provider.LastRequest?.IsTomorrow);
         Assert.Equal(1, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "First, the weather tomorrow. Tomorrow in New York, U.S., it looks partly cloudy. Tomorrow's high will be 76 and the low will be 61.",
-            decision.ReplyText);
+        Assert.StartsWith("Weather predictions for tomorrow. Tomorrow in New York, U.S., it looks partly cloudy.", decision.ReplyText);
+        Assert.EndsWith("Tomorrow's high will be 76 and the low will be 61.", decision.ReplyText);
     }
 
     [Fact]
@@ -3204,9 +3198,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Null(provider.LastRequest?.Latitude);
         Assert.Null(provider.LastRequest?.Longitude);
-        Assert.Equal(
-            "For your weather. In Chicago, U.S., it's mostly cloudy and 70 degrees Fahrenheit. Today's high is 75, and the low is 62.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Chicago, U.S., it's mostly cloudy and 70 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 75, and the low is 62.", decision.ReplyText);
     }
 
     private static InMemoryUserIntegrationStore HomeAddressStore(string robot, string? city)
@@ -3345,9 +3338,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Equal(0, provider.LastRequest?.ForecastDayOffset);
         Assert.False(provider.LastRequest?.IsTomorrow);
-        Assert.Equal(
-            "For your weather. In Chicago, U.S., it's mostly cloudy and 70 degrees Fahrenheit. Today's high is 75, and the low is 62.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. In Chicago, U.S., it's mostly cloudy and 70 degrees Fahrenheit.", decision.ReplyText);
+        Assert.EndsWith("Today's high is 75, and the low is 62.", decision.ReplyText);
     }
 
     [Fact]
@@ -3377,9 +3369,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Equal(1, provider.LastRequest?.ForecastDayOffset);
         Assert.True(provider.LastRequest?.IsTomorrow);
-        Assert.Equal(
-            "First, the weather tomorrow. Tomorrow in Chicago, U.S., it looks mostly cloudy. Tomorrow's high will be 75 and the low will be 62.",
-            decision.ReplyText);
+        Assert.StartsWith("Weather predictions for tomorrow. Tomorrow in Chicago, U.S., it looks mostly cloudy.", decision.ReplyText);
+        Assert.EndsWith("Tomorrow's high will be 75 and the low will be 62.", decision.ReplyText);
     }
 
     [Theory]
@@ -3450,9 +3441,7 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("weather", decision.IntentName);
         Assert.Equal(2, provider.LastRequest?.ForecastDayOffset);
         Assert.False(provider.LastRequest?.IsTomorrow);
-        Assert.Equal(
-            "Let's look at the weather. On Monday in Portland, U.S., it looks scattered clouds with a high near 68 degrees Fahrenheit and a low around 53 degrees Fahrenheit.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. On Monday in Portland, U.S., it looks scattered clouds with a high near 68 degrees Fahrenheit and a low around 53 degrees Fahrenheit.", decision.ReplyText);
     }
 
     [Fact]
@@ -3477,9 +3466,8 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("weather", decision.IntentName);
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Equal(1, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "First, the weather tomorrow. On Tuesday in Chicago, U.S., it looks light rain. Tomorrow's high will be 63 and the low will be 51.",
-            decision.ReplyText);
+        Assert.StartsWith("Weather predictions for tomorrow. On Tuesday in Chicago, U.S., it looks light rain.", decision.ReplyText);
+        Assert.EndsWith("Tomorrow's high will be 63 and the low will be 51.", decision.ReplyText);
     }
 
     [Fact]
@@ -3528,9 +3516,7 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("weather", decision.IntentName);
         Assert.Equal("Paris", provider.LastRequest?.LocationQuery);
         Assert.Equal(2, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "Let's look at the weather. Later this week in Paris, FR, it looks overcast clouds with a high near 70 degrees Fahrenheit and a low around 60 degrees Fahrenheit.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. Later this week in Paris, FR, it looks overcast clouds with a high near 70 degrees Fahrenheit and a low around 60 degrees Fahrenheit.", decision.ReplyText);
     }
 
     [Fact]
@@ -3656,9 +3642,7 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal("weather", decision.IntentName);
         Assert.Equal("Chicago", provider.LastRequest?.LocationQuery);
         Assert.Equal(2, provider.LastRequest?.ForecastDayOffset);
-        Assert.Equal(
-            "Let's look at the weather. The day after tomorrow in Chicago, U.S., it looks mostly cloudy with a high near 74 degrees Fahrenheit and a low around 60 degrees Fahrenheit.",
-            decision.ReplyText);
+        Assert.StartsWith("Let's get meteorological. The day after tomorrow in Chicago, U.S., it looks mostly cloudy with a high near 74 degrees Fahrenheit and a low around 60 degrees Fahrenheit.", decision.ReplyText);
     }
 
     [Fact]
@@ -6676,12 +6660,40 @@ public sealed class JiboInteractionServiceTests
         public double NextUnitInterval() => 0.0;
     }
 
+    // Original report-skill WeatherMimLogic: a change since yesterday replaces the usual remark and high/low line.
+    [Theory]
+    [InlineData("cloudy", 60, "clear sky", 72, "WeatherChangeCloudyClear", "WeatherTodayWarmer")]
+    [InlineData("rain", 60, "clear sky", 90, "WeatherChangeWetClear", "WeatherTodayHotter")]
+    [InlineData("clear", 60, "light rain", 50, "WeatherChangeClearWet", "WeatherTodayCooler")]
+    [InlineData("cloudy", 50, "light snow", 30, "WeatherChangeCloudyWet", "WeatherTodayColder")]
+    [InlineData("rain", 60, "light rain", 62, "WeatherCommentRain", "WeatherTodayHighLow")]
+    [InlineData(null, 0, "light rain", 62, "WeatherCommentRain", "WeatherTodayHighLow")]
+    public async Task BuildDecisionAsync_Weather_ComparesWithYesterday(string? yesterday, int yesterdayHigh, string today, int high,
+        string skyMim, string highLowMim)
+    {
+        var service = CreateService(weatherReportProvider: new CapturingWeatherReportProvider
+        {
+            Snapshot = new WeatherReportSnapshot("Boston, US", today, high, high, 20, null, false),
+            Yesterday = yesterday is null ? null : new WeatherReportSnapshot("", yesterday, yesterdayHigh, yesterdayHigh, 20, null, false)
+        });
+
+        var decision = await service.BuildDecisionAsync(new TurnContext { RawTranscript = "what's the weather", NormalizedTranscript = "what's the weather" });
+
+        Assert.Equal(skyMim, decision.SkillPayload!["mim_id"]);
+        Assert.Equal(highLowMim, decision.SkillPayload["weather_high_low_mim_id"]);
+        // The original order: intro, then the sky animation with its sentence and remark.
+        Assert.Matches("^<speak>.*meteorological.*<anim cat='weather' meta='[a-z-]+' nonBlocking='true' />.*Boston.*</speak>$",
+            decision.SkillPayload["weather_comment_esml"]!.ToString()!);
+        Assert.DoesNotContain("${", decision.SkillPayload["esml"]!.ToString()!);
+    }
+
     private sealed class CapturingWeatherReportProvider : IWeatherReportProvider
     {
         public WeatherReportRequest? LastRequest { get; private set; }
         public List<WeatherReportRequest> Requests { get; } = [];
 
         public WeatherReportSnapshot? Snapshot { get; init; }
+        public WeatherReportSnapshot? Yesterday { get; init; }
 
         public Task<WeatherReportSnapshot?> GetReportAsync(
             WeatherReportRequest request,
@@ -6689,7 +6701,7 @@ public sealed class JiboInteractionServiceTests
         {
             LastRequest = request;
             Requests.Add(request);
-            return Task.FromResult(Snapshot);
+            return Task.FromResult(request.ForecastDayOffset < 0 ? Yesterday : Snapshot);
         }
     }
 

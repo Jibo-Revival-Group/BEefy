@@ -58,6 +58,23 @@ public sealed class ProviderCachingTests
     }
 
     [Fact]
+    public async Task OpenWeatherReportProvider_ReadsYesterdayOnce()
+    {
+        var handler = new CountingHttpMessageHandler(message => message.RequestUri?.AbsolutePath == "/data/3.0/onecall/day_summary"
+            ? JsonResponse("""{"cloud_cover":{"afternoon":90},"precipitation":{"total":0},"temperature":{"min":40.2,"max":55.1}}""")
+            : new HttpResponseMessage(HttpStatusCode.NotFound));
+        var provider = new OpenWeatherReportProvider(new HttpClient(handler), new OpenWeatherOptions { ApiKey = "test-key" },
+            NullLogger<OpenWeatherReportProvider>.Instance);
+        var request = new WeatherReportRequest(null, 42.36, -71.06, false, false, -1);
+
+        var yesterday = await provider.GetReportAsync(request);
+        await provider.GetReportAsync(request);
+
+        Assert.Equal(("cloudy", 55, 40), (yesterday!.Summary, yesterday.HighTemperature, yesterday.LowTemperature));
+        Assert.Equal(1, handler.GetCallCount("/data/3.0/onecall/day_summary"));
+    }
+
+    [Fact]
     public async Task OpenWeatherReportProvider_UsesCurrentHiLoForCurrentDay_WhenCurrentBandDiffers()
     {
         var offset = TimeSpan.FromHours(-5);

@@ -35,6 +35,8 @@ public sealed class OpenWeatherReportProvider(
 
             var useCelsius = request.UseCelsius ?? options.UseCelsius;
             var forecastDayOffset = request.ForecastDayOffset ?? (request.IsTomorrow ? 1 : 0);
+            if (forecastDayOffset < 0) return await GetYesterdayAsync(location.Value, useCelsius, cancellationToken);
+
             weatherCacheKey = BuildWeatherCacheKey(location.Value, useCelsius, forecastDayOffset);
             if (TryGetCachedValue(_weatherCache, weatherCacheKey, out var cachedSnapshot)) return cachedSnapshot;
 
@@ -64,6 +66,43 @@ public sealed class OpenWeatherReportProvider(
                 SetCachedValue(_weatherCache, weatherCacheKey, null, options.FailureCacheTtlSeconds);
             return null;
         }
+    }
+
+    // Yesterday as One Call's day summary, asked once a day per place. Without that subscription there is no yesterday.
+    private async Task<WeatherReportSnapshot?> GetYesterdayAsync(LocationPoint location, bool useCelsius, CancellationToken cancellationToken)
+    {
+        // shortcut: the local date comes from the longitude, an hour or two off near midnight; use the zone if that shows.
+        var date = DateTimeOffset.UtcNow.AddHours(location.Longitude / 15).AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var key = BuildWeatherCacheKey(location, useCelsius, -1) + "|" + date;
+        if (TryGetCachedValue(_weatherCache, key, out var cached)) return cached;
+
+        using var response = await httpClient.GetAsync(BuildRequestUri(
+            "/data/3.0/onecall/day_summary",
+            ("lat", location.Latitude.ToString(CultureInfo.InvariantCulture)),
+            ("lon", location.Longitude.ToString(CultureInfo.InvariantCulture)),
+            ("date", date),
+            ("units", useCelsius ? "metric" : "imperial"),
+            ("appid", options.ApiKey!)), cancellationToken);
+        WeatherReportSnapshot? yesterday = null;
+        if (response.IsSuccessStatusCode)
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var root = document.RootElement;
+            if (root.TryGetProperty("temperature", out var temperature) && TryReadInt(temperature, "max") is { } high)
+            {
+                double Read(string part, string field) =>
+                    root.TryGetProperty(part, out var values) && TryReadDouble(values, field, out var value) ? value : 0;
+                var clouds = Read("cloud_cover", "afternoon");
+                var sky = Read("precipitation", "total") >= 1 ? high <= (useCelsius ? 1 : 34) ? "snow" : "rain"
+                    : clouds >= 85 ? "cloudy" : clouds > 25 ? "partly cloudy" : "clear";
+                yesterday = new WeatherReportSnapshot(location.DisplayName ?? string.Empty, sky, high, high,
+                    TryReadInt(temperature, "min"), null, useCelsius);
+            }
+        }
+
+        SetCachedValue(_weatherCache, key, yesterday, 86400);
+        return yesterday;
     }
 
     private async Task<LocationPoint?> ResolveLocationAsync(

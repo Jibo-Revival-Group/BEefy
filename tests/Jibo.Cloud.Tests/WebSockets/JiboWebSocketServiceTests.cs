@@ -4412,7 +4412,7 @@ public sealed class JiboWebSocketServiceTests
             .GetProperty("play")
             .GetProperty("esml")
             .GetString();
-        Assert.Contains("weather service is offline", esml, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches("weather service is offline|access (?:my weather source|weather info|the weather)", esml);
     }
 
     [Fact]
@@ -4457,7 +4457,7 @@ public sealed class JiboWebSocketServiceTests
             .GetProperty("play")
             .GetProperty("esml")
             .GetString();
-        Assert.Contains("weather service is offline", esml, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches("weather service is offline|access (?:my weather source|weather info|the weather)", esml);
     }
 
     // Every robot's sports answer carries the score card since 3.1.9, beta tag (.165's runtime.beta) or not.

@@ -338,7 +338,7 @@ internal static partial class PersonalReportOrchestrator
             weatherSkillPayload = weatherDecision.SkillPayload;
             if (!string.IsNullOrWhiteSpace(weatherDecision.ReplyText))
                 weatherBlockParts.Add(weatherDecision.ReplyText);
-            if (IsWeatherErrorReply(weatherDecision.ReplyText)) serviceError = "weather";
+            if (weatherDecision.SkillPayload is null) serviceError = "weather";
         }
 
         var weatherBlockText = string.Join(" ", weatherBlockParts);
@@ -874,14 +874,6 @@ internal static partial class PersonalReportOrchestrator
             string.Equals(loweredTranscript, phrase, StringComparison.Ordinal) ||
             loweredTranscript.StartsWith($"{phrase} ", StringComparison.Ordinal) ||
             loweredTranscript.Contains($" {phrase}", StringComparison.Ordinal));
-    }
-
-    private static bool IsWeatherErrorReply(string replyText)
-    {
-        if (string.IsNullOrWhiteSpace(replyText)) return false;
-
-        return replyText.Contains("couldn't fetch the weather", StringComparison.OrdinalIgnoreCase) ||
-               replyText.Contains("weather service is connected", StringComparison.OrdinalIgnoreCase);
     }
 
     private static PersonalReportServiceToggles ReadServiceToggles(TurnContext turn)

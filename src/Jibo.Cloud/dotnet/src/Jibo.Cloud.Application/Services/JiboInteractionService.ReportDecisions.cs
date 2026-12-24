@@ -15,13 +15,16 @@ public sealed partial class JiboInteractionService
             .FirstOrDefault(static item => item.MemberId == CommuteAddressRecord.HomeMemberId);
     }
 
+    private Task<JiboInteractionDecision> BuildWeatherReportSectionAsync(TurnContext turn, string transcript,
+        CancellationToken cancellationToken) => BuildWeatherReportDecisionAsync(turn, transcript, cancellationToken, inReport: true);
+
     private async Task<JiboInteractionDecision> BuildWeatherReportDecisionAsync(
         TurnContext turn,
         string transcript,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool inReport = false)
     {
         var referenceLocalTime = TryResolveReferenceLocalTime(turn);
-        var catalog = await contentCache.GetCatalogAsync(cancellationToken);
         var normalizedTranscript = NormalizeCommandPhrase(transcript);
         var clientWeatherEntities = ReadEntities(turn);
         // A place said aloud wins; otherwise the home address from BEacon (Commute), and only without one the
@@ -45,11 +48,13 @@ public sealed partial class JiboInteractionService
                 isRangeForecastRequest,
                 isOpenEndedForecastRequest))
             weatherDate = new WeatherDateEntity("tomorrow", 1, "Tomorrow");
+        // From 6 PM the original personal report gives tomorrow's weather.
+        if (inReport && referenceLocalTime is { Hour: >= 18 }) weatherDate = new WeatherDateEntity("tomorrow", 1, "Tomorrow");
 
         if (weatherReportProvider is null)
             return new JiboInteractionDecision(
                 "weather",
-                ChooseWeatherServiceDownReply(catalog));
+                ReportMims.Pick("WeatherServiceDown", [], randomizer, referenceLocalTime).Text);
 
         var weatherCoordinates = string.IsNullOrWhiteSpace(locationQuery)
             ? home is not null ? (home.Latitude, home.Longitude) : TryResolveWeatherCoordinates(turn)
@@ -100,7 +105,7 @@ public sealed partial class JiboInteractionService
             if (weeklySnapshots.Count == 0)
                 return new JiboInteractionDecision(
                     "weather",
-                    "I couldn't fetch the weather right now. Please try again.");
+                    ReportMims.Pick("WeatherServiceDown", [], randomizer, referenceLocalTime).Text);
 
             var weeklySegments = BuildWeeklyForecastCardSegments(weeklySnapshots, referenceLocalTime);
             var weeklySpokenReply = BuildWeeklyForecastSpokenReply(
@@ -133,6 +138,11 @@ public sealed partial class JiboInteractionService
             return new JiboInteractionDecision(
                 "weather",
                 $"I can forecast up to {MaxWeatherForecastDayOffset} days ahead. Try tomorrow or another day this week.");
+        // Yesterday's weather, for "a nice change from yesterday" and "it'll be colder today".
+        var yesterdayTask = weatherDate.ForecastDayOffset == 0
+            ? weatherReportProvider.GetReportAsync(new WeatherReportRequest(locationQuery, weatherCoordinates?.Latitude,
+                weatherCoordinates?.Longitude, false, useCelsius, -1, preferredLocationName), cancellationToken)
+            : Task.FromResult<WeatherReportSnapshot?>(null);
         WeatherReportSnapshot? snapshot;
         try
         {
@@ -155,17 +165,16 @@ public sealed partial class JiboInteractionService
         if (snapshot is null)
             return new JiboInteractionDecision(
                 "weather",
-                ChooseWeatherServiceDownReply(catalog));
+                ReportMims.Pick("WeatherServiceDown", [], randomizer, referenceLocalTime).Text);
 
         snapshot = ApplyPreferredWeatherLocationName(snapshot, preferredLocationName, locationQuery);
-        var (comment, highLow) = BuildWeatherSpokenReply(snapshot, weatherDate, catalog);
-        var spokenReply = string.IsNullOrWhiteSpace(highLow) ? comment : $"{comment} {highLow}";
-        var weatherPayload = BuildWeatherSkillPayload(spokenReply, snapshot, referenceLocalTime, comment, highLow);
-        if (weatherDate.ForecastDayOffset == 1 && !string.IsNullOrWhiteSpace(highLow))
-        {
-            weatherPayload["weather_high_low_mim_id"] = "WeatherTomorrowHighLow";
-            weatherPayload["weather_high_low_prompt_id"] = "WeatherTomorrowHighLow_AN_01";
-        }
+        WeatherReportSnapshot? yesterday = null;
+        try { yesterday = await yesterdayTask.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken); }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* only a remark is lost */ }
+
+        var (comment, highLow) = BuildWeatherLines(snapshot, yesterday, weatherDate, referenceLocalTime, inReport);
+        var spokenReply = highLow is null ? comment.Text : $"{comment.Text} {highLow.Text}";
+        var weatherPayload = BuildWeatherSkillPayload(spokenReply, snapshot, referenceLocalTime, comment, highLow, weatherDate.ForecastDayOffset);
         AddWeatherRequestDiagnostics(
             weatherPayload,
             transcript,
