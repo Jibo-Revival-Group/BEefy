@@ -359,6 +359,7 @@ public sealed partial class JiboInteractionService(
         // "be content" (emotion_command) keeps its mood change and speaks the original OI_JBO_ShouldBeHappy line.
         if (decision.IntentName is "emotion_query" or "emotion_command")
             decision = await WithOriginalMoodLineAsync(turn, decision, cancellationToken);
+        decision = NativeScriptedReplies.WithOriginalPerformance(decision);
         if (SkillListenOwnership.ReadListenHotphrase(turn) &&
             NativeConversationValue.Read(decision.ContextUpdates, "chitchatNativeState") is not "color")
         {

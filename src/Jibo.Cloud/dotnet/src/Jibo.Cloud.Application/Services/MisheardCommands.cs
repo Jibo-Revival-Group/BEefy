@@ -72,6 +72,8 @@ public static class MisheardCommands
         (Rx(@"^(?:(?:can|could) you )?(?:play|read|read me|give me|tell me) my (?:(?:personal|daily|morning) )?(?:report|briefing)$"), "personal report"),
         // "what time is it supposed to rain" told the time
         (Rx(@"^(?:what time|when) (?:is it (?:supposed|going) to|is it gonna|will it) (?<what>rain|snow)(?<rest> .+)?$"), "is it going to ${what}${rest}"),
+        // The original grammar sent umbrella questions to the weather, but its rule only matched "do i we need umbrella".
+        (Rx(@"^(?:do|will|should) (?:i|we) (?:need|want|need to bring|need to take|bring|take|grab) (?:an |my |our )?umbrellas?(?<rest> today| tonight| tomorrow)?$"), "is it going to rain${rest}"),
         (Rx(@"^(?:what's|what is) the temp(?:erature)?(?: right now| now| today)?$|^how (?:cold|hot|warm) is it (?:outside|out|today)(?: right now| today)?$"),
             "what's the temperature outside"),
         (Rx(@"^is your (?:software|system) up to date$"), "check for updates"),

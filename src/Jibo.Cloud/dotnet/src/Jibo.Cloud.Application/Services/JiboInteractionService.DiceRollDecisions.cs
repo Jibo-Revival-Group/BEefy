@@ -1,8 +1,12 @@
+using System.Text.RegularExpressions;
+using Jibo.Cloud.Application.Abstractions;
+using Jibo.Runtime.Abstractions;
+
 namespace Jibo.Cloud.Application.Services;
 
 public sealed partial class JiboInteractionService
 {
-    private JiboInteractionDecision BuildRollDiceDecision(string transcript)
+    private JiboInteractionDecision BuildRollDiceDecision(TurnContext turn, JiboExperienceCatalog catalog, string transcript)
     {
         if (!RollDiceCommandParser.TryParse(transcript, out var query) ||
             !RollDiceCommandParser.IsValidSideCount(query.Sides))
@@ -12,23 +16,13 @@ public sealed partial class JiboInteractionService
                 DiceRollSpokenReplyFormatter.FormatInvalidSides());
         }
 
-        var result = DiceRoller.Roll(randomizer, query.Sides);
-        var replyText = DiceRollSpokenReplyFormatter.Format(query.Sides, result);
-        var esml = DiceRollSpokenReplyFormatter.FormatEsml(query.Sides, result, replyText);
-        if (esml is null)
-            return new JiboInteractionDecision("roll_dice", replyText);
+        // Ordinary dice are Jibo's own, with their animation and remarks ("the dice" are two); other dice are 5x1's.
+        if (query.Sides == 6)
+            return BuildOriginalMimDecision(turn, catalog, Regex.IsMatch(transcript, @"\b(?:the|your|some) dice\b", RegexOptions.IgnoreCase)
+                ? "RA_JBO_RollTwoDice" : "RA_JBO_RollOneDie") with { IntentName = "roll_dice" };
 
         return new JiboInteractionDecision(
             "roll_dice",
-            replyText,
-            "chitchat-skill",
-            new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["esml"] = esml,
-                ["mim_id"] = "RA_JBO_RollOneDie",
-                ["mim_type"] = "announcement",
-                ["prompt_id"] = "RA_JBO_RollOneDie_AN_01",
-                ["prompt_sub_category"] = "AN"
-            });
+            DiceRollSpokenReplyFormatter.Format(query.Sides, DiceRoller.Roll(randomizer, query.Sides)));
     }
 }

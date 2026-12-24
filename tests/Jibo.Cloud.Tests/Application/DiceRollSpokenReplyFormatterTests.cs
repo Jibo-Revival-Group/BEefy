@@ -19,21 +19,6 @@ public sealed class DiceRollSpokenReplyFormatterTests
     }
 
     [Fact]
-    public void FormatEsml_D6_IncludesRollDieAnimation()
-    {
-        var esml = DiceRollSpokenReplyFormatter.FormatEsml(6, 4, "It landed on 4.");
-        Assert.NotNull(esml);
-        Assert.Contains("roll-die-4", esml, StringComparison.Ordinal);
-        Assert.Contains("It landed on 4.", esml, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void FormatEsml_D20_ReturnsNull()
-    {
-        Assert.Null(DiceRollSpokenReplyFormatter.FormatEsml(20, 17, "It landed on 17."));
-    }
-
-    [Fact]
     public void FormatInvalidSides_ReturnsClarification()
     {
         Assert.Equal(

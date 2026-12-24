@@ -1139,7 +1139,6 @@ public sealed class JiboInteractionServiceTests
 
         Assert.Equal(expectedIntent, decision.IntentName);
         ScriptedReplyTestAssertions.AssertImportedScriptedReply(decision, expectedIntent, expectedReply);
-        Assert.Null(decision.SkillName);
         Assert.Equal("ScriptedResponse", decision.ContextUpdates![ChitchatRouteKey]);
     }
 
@@ -6484,6 +6483,9 @@ public sealed class JiboInteractionServiceTests
     [InlineData("play my personal report", "personal_report_request_name")]
     [InlineData("what time is it supposed to rain", "weather")]
     [InlineData("what's the temperature", "weather")]
+    [InlineData("do i need an umbrella", "weather")]
+    [InlineData("should we bring our umbrellas tomorrow", "weather")]
+    [InlineData("i'm cold", "userIsDescriptor")]
     [InlineData("how cold is it outside", "weather")]
     [InlineData("is your software up to date", "updates")]
     [InlineData("set an alarm in five minutes", "timer_value")]
@@ -6704,6 +6706,21 @@ public sealed class JiboInteractionServiceTests
         }
 
         public double NextUnitInterval() => 0.0;
+    }
+
+    [Theory]
+    [InlineData("can you wink", "cat='blinks'")]
+    [InlineData("can you move", "cat='dance'")]
+    [InlineData("do you laugh", "<ssa cat='happy'/>")]
+    [InlineData("can you make breakfast", "filter='breakfast, !hf'")]
+    [InlineData("do you know any jokes", "<anim cat='question'>")]
+    [InlineData("twerk", "filter='&(music, twerk), !(short)'")]
+    public async Task BuildDecisionAsync_OriginalLine_KeepsItsPerformance(string transcript, string performance)
+    {
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext { RawTranscript = transcript, NormalizedTranscript = transcript });
+
+        Assert.Equal("chitchat-skill", decision.SkillName);
+        Assert.Contains(performance, decision.SkillPayload!["esml"]!.ToString()!);
     }
 
     // Original report-skill WeatherMimLogic: a change since yesterday replaces the usual remark and high/low line.

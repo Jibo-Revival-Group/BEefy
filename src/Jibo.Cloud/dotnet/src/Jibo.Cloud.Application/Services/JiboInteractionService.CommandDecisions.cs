@@ -36,17 +36,11 @@ public sealed partial class JiboInteractionService
             });
     }
 
-    private JiboInteractionDecision BuildJokeDecision(JiboExperienceCatalog catalog)
+    private JiboInteractionDecision BuildJokeDecision(TurnContext turn, JiboExperienceCatalog catalog)
     {
-        var joke = randomizer.Choose(catalog.Jokes);
-        return new JiboInteractionDecision(
-            "joke",
-            joke,
-            "@be/joke",
-            new Dictionary<string, object?>
-            {
-                ["replyType"] = "joke"
-            });
+        var joke = BuildOriginalMimDecision(turn, catalog, "RA_JBO_TellAJoke");
+        joke.SkillPayload!["replyType"] = "joke";
+        return joke with { IntentName = "joke" };
     }
 
     private JiboInteractionDecision BuildRandomDanceDecision(JiboExperienceCatalog catalog)
@@ -79,19 +73,6 @@ public sealed partial class JiboInteractionService
     {
         return new JiboInteractionDecision("dance_question", randomizer.Choose(catalog.DanceQuestionReplies));
     }
-
-    private static JiboInteractionDecision BuildTwerkDecision() => new(
-        "twerk",
-        "If you insist.",
-        "chitchat-skill",
-        new Dictionary<string, object?>
-        {
-            // Original RA_JBO_Twerk MIM: require music and twerk, exclude short clips.
-            ["esml"] = "<speak>If you insist <anim cat='dance' filter='&(music, twerk), !(short)' endNeutral='true'/></speak>",
-            ["mim_id"] = "RA_JBO_Twerk",
-            ["prompt_id"] = "RA_JBO_Twerk_AN_01",
-            ["mim_type"] = "announcement"
-        });
 
     private static JiboInteractionDecision BuildDanceDecision(string intentName, string dance, string replyText)
     {
