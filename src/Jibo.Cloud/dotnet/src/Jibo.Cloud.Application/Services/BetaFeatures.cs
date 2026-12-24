@@ -17,6 +17,11 @@ public static class BetaFeatures
         IsNewerThanCurrentOta(turn.FirmwareVersion) ||
         turn.Attributes.TryGetValue("context", out var context) && SendsBetaTag(context?.ToString());
 
+    /// <summary>The clock skill's holiday dates ended in 2019 up to and including BEam 3.2.2.</summary>
+    public static bool HasHolidayTable(TurnContext turn) =>
+        Version.TryParse(turn.FirmwareVersion?.Trim(), out var version) && version > new Version(3, 2, 2) ||
+        turn.Attributes.TryGetValue("context", out var context) && SendsBetaTag(context?.ToString());
+
     public static bool IsNewerThanCurrentOta(string? release) =>
         Version.TryParse(release?.Trim(), out var version) && version > Version.Parse(CurrentOtaRelease);
 

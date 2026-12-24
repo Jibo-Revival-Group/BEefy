@@ -69,13 +69,13 @@ public sealed partial class JiboInteractionService
             return global;
         }
         turn.Attributes[NativeParseAttribute] = parsed with { Skill = entry.Skill };
-        if (entry.OnRobot)
-            return new(parsed.Intent, string.Empty, entry.Skill, new Dictionary<string, object?>
-            {
-                ["skillId"] = entry.Skill, ["localIntent"] = parsed.Intent,
-                ["nativeLaunch"] = true, ["nluEntities"] = parsed.Entities,
-                ["nluRules"] = parsed.Rules, ["nluDomain"] = parsed.Domain
-            });
+        if (parsed.Intent == "whenIsHoliday" && !BetaFeatures.HasHolidayTable(turn) &&
+            TryBuildHolidayDecision(transcript, TryResolveReferenceLocalTime(turn)) is { } holiday)
+        {
+            turn.Attributes.Remove(NativeParseAttribute);
+            return holiday;
+        }
+        if (entry.OnRobot) return BuildNativeLaunchDecision(entry, parsed);
         switch (entry.Skill)
         {
             case "report-skill":
@@ -115,6 +115,14 @@ public sealed partial class JiboInteractionService
             default: throw new InvalidOperationException($"No native handler for registered cloud skill {entry.Skill}.");
         }
     }
+
+    private static JiboInteractionDecision BuildNativeLaunchDecision(NativeCommandRegistration entry, NativeParseResult parsed) =>
+        new(parsed.Intent, string.Empty, entry.Skill, new Dictionary<string, object?>
+        {
+            ["skillId"] = entry.Skill, ["localIntent"] = parsed.Intent,
+            ["nativeLaunch"] = true, ["nluEntities"] = parsed.Entities,
+            ["nluRules"] = parsed.Rules, ["nluDomain"] = parsed.Domain
+        });
 
     private Task<JiboInteractionDecision?> TryBuildNativeGlobalDecisionAsync(NativeParseResult parsed,
         TurnContext turn, JiboExperienceCatalog catalog, CancellationToken cancellationToken)

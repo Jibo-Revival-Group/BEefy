@@ -5,6 +5,11 @@
     "aliases": ["christmas", "christmas day", "xmas", "x-mas", "crimbo", "christougenna"]
   },
   {
+    "canonicalName": "Christmas Eve",
+    "rule": { "type": "fixed", "month": 12, "day": 24 },
+    "aliases": ["christmas eve", "xmas eve"]
+  },
+  {
     "canonicalName": "Boxing Day",
     "rule": { "type": "fixed", "month": 12, "day": 26 },
     "aliases": ["boxing day", "glorifying mother of god", "st stephen's day", "saint stephen's day", "second day of christmas"]

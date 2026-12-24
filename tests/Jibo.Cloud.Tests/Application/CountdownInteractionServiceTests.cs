@@ -25,7 +25,46 @@ public sealed class CountdownInteractionServiceTests
         });
 
         Assert.Equal("countdown", decision.IntentName);
-        Assert.Equal("Christmas Day is in 166 days.", decision.ReplyText);
+        Assert.Equal("Christmas isn't until December 25th. You still have a while to wait.", decision.ReplyText);
+    }
+
+    [Theory]
+    [InlineData("how many days until christmas")]
+    [InlineData("how long till christmas")]
+    [InlineData("when is christmas")]
+    public async Task BuildDecisionAsync_Holiday_IsAnsweredTheOriginalWay(string transcript)
+    {
+        var service = CreateService(LoadCatalog());
+        Task<JiboInteractionDecision> Ask(string? release, string beta) => service.BuildDecisionAsync(new TurnContext
+        {
+            RawTranscript = transcript, NormalizedTranscript = transcript, FirmwareVersion = release,
+            Attributes = new Dictionary<string, object?>
+            {
+                ["context"] = "{\"runtime\":{" + beta + "\"location\":{\"iso\":\"2026-12-24T12:00:00-05:00\"}}}"
+            }
+        });
+
+        // The clock skill's dates end in 2019 up to 3.2.2: the server says that skill's lines, with their animations.
+        var old = await Ask("3.2.2", "");
+        Assert.Equal("It's tomorrow! Christmas is just a day away.", old.ReplyText);
+        Assert.Contains("<anim name='Happy_02'", old.SkillPayload!["esml"]!.ToString());
+
+        foreach (var decision in new[] { await Ask("3.2.3", ""), await Ask("3.2.2", "\"beta\":true,") })
+        {
+            Assert.Equal(("whenIsHoliday", "@be/clock"), (decision.IntentName, decision.SkillName));
+            Assert.Equal("christmas", Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(decision.SkillPayload!["nluEntities"])["holiday"]);
+        }
+    }
+
+    [Fact]
+    public void HolidayLines_SayTheDateLikeTheClockSkill()
+    {
+        var today = new DateOnly(2026, 12, 24);
+        string First(DateOnly date) => CountdownSpokenReplyFormatter.HolidayLines("Epiphany", today, date)[0];
+        Assert.Contains("It's on Wednesday.", First(today.AddDays(6)));
+        Assert.Contains("It's December 31st.", First(today.AddDays(7)));
+        Assert.Contains("It's January 6th 2027.", First(today.AddDays(13)));
+        Assert.Contains("until December 23rd 2027.", First(today.AddDays(364)));
     }
 
     [Fact]
