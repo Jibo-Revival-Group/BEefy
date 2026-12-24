@@ -1880,8 +1880,6 @@ public sealed partial class JiboInteractionService
             null,
             [],
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
-
-        public bool HasKnownIdentity => !string.IsNullOrWhiteSpace(PrimaryPersonId);
     }
 
     private sealed record WeatherDateEntity(string? DateEntity, int ForecastDayOffset, string? ForecastLeadIn)

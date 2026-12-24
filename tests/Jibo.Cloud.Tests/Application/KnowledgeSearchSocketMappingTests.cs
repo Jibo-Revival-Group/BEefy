@@ -289,6 +289,34 @@ public sealed class KnowledgeSearchSocketMappingTests
     }
 
     [Fact]
+    public void Map_NotUnderstoodLaunch_LeavesItToTheRobotsOwnConfusion()
+    {
+        var plan = new ResponsePlan
+        {
+            IntentName = "not_understood",
+            Actions = { new SpeakAction { Sequence = 0, Text = "I don't understand.", Voice = "griffin" } }
+        };
+        var turn = new TurnContext
+        {
+            NormalizedTranscript = "Gling lang gone",
+            Attributes = new Dictionary<string, object?>
+            {
+                ["transID"] = "trans-unmatched", ["messageType"] = "LISTEN", ["listenRules"] = new[] { "launch" }
+            }
+        };
+
+        var replies = ResponsePlanToSocketMessagesMapper.Map(plan, turn, new CloudSession(), emitSkillActions: true);
+
+        Assert.Equal(2, replies.Count);
+        using var listen = JsonDocument.Parse(replies[0].Text);
+        Assert.True(listen.RootElement.GetProperty("final").GetBoolean());
+        var data = listen.RootElement.GetProperty("data");
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("match").ValueKind);
+        Assert.Equal("Gling lang gone", data.GetProperty("asr").GetProperty("text").GetString());
+        Assert.Equal("launch", data.GetProperty("nlu").GetProperty("rules")[0].GetString()); // the robot checks for it
+    }
+
+    [Fact]
     public void Map_NotUnderstood_ShowsHeardTranscriptOnDisplay()
     {
         var plan = new ResponsePlan
@@ -311,7 +339,7 @@ public sealed class KnowledgeSearchSocketMappingTests
             {
                 ["transID"] = "trans-not-understood",
                 ["messageType"] = "LISTEN",
-                ["listenRules"] = new[] { "launch" }
+                ["listenRules"] = new[] { "shared/personal_report_follow_up" }
             }
         };
 

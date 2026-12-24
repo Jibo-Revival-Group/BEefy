@@ -228,8 +228,13 @@ public sealed class ResponsePlanToSocketMessagesMapper
             isClockSkillLaunch ? "@be/clock" :
             isIntroductionsLaunch ? "@be/introductions" :
             null;
+        // As Pegasus: an unmatched launch listen gets a null match, and the robot's own @be/idle shows the words it
+        // heard, looks confused and says so only a few times a day.
+        var isUnmatchedLaunch = string.Equals(plan.IntentName, "not_understood", StringComparison.OrdinalIgnoreCase) &&
+                                rules.Contains("launch");
         var shouldEmitCloudSpeak = emitSkillActions &&
                                    speak is not null &&
+                                   !isUnmatchedLaunch &&
                                    !nativeLaunch && !nativeGlobal &&
                                    !isSkillListenIntent &&
                                    !isPromptEchoIntent &&
@@ -242,6 +247,8 @@ public sealed class ResponsePlanToSocketMessagesMapper
         // Stock jetstream skill-switch uses match.skillID, not nlu.skill. Hotphrase + Nimbus
         // context suppresses delayed SKILL_REDIRECT, so the initial LISTEN match must carry
         // the on-robot skill or Nimbus will never leave idle.
+        // No skipSurprises on a launch, as Pegasus: the robot follows a finished skill with @be/surprises (date fact,
+        // word of the day, report offer), which keeps its own once-a-day limits.
         object? listenMatch;
         if (isSleepCommand || nativeGlobal)
         {
@@ -265,8 +272,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 score = 0.95,
                 skillID = "@be/greetings",
                 onRobot = true,
-                cloudSkill,
-                skipSurprises = true
+                cloudSkill
             };
         }
         else if (isAnswerCloudSkill || isPerformanceCloudLaunch)
@@ -275,8 +281,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
             {
                 skillID = isPerformanceCloudLaunch ? "chitchat-skill" : SearchThinkingPreludeFactory.AnswerSkillId,
                 launch = true,
-                onRobot = false,
-                skipSurprises = true
+                onRobot = false
             };
         }
         else if (!string.IsNullOrWhiteSpace(localOnRobotSkillId))
@@ -289,8 +294,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 skillID = localOnRobotSkillId,
                 onRobot = true,
                 launch = true,
-                cloudSkill,
-                skipSurprises = true
+                cloudSkill
             };
         }
         else if (shouldEmitCloudSpeak)
@@ -304,10 +308,12 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 onRobot = false,
                 launch = true,
                 cloudSkill = string.IsNullOrWhiteSpace(cloudSkill) ? "chitchat-skill" : cloudSkill,
-                skipSurprises = true
+                // Pegasus offered no personal report within 7 hours of any report-skill launch; the robot's own
+                // offer only knows about full reports.
+                skipSurprises = isReportSkillLaunch
             };
         }
-        else if (isStopCommand || (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))
+        else if (isStopCommand || isUnmatchedLaunch || (isSkillListenIntent && !SkillListenOwnership.IsSkillOwnedListen(turn)))
         {
             // As Pegasus (no IR match on a launch listen): a null match leaves a global stop or a gui command ("start
             // the stopwatch" parses as gui_nav beginning) to the robot's globals (SSM onGlobalParse: the skill's own
@@ -324,8 +330,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 score = 0.95,
                 skillID = (string?)null,
                 onRobot = (bool?)null,
-                cloudSkill,
-                skipSurprises = true
+                cloudSkill
             };
         }
 
@@ -622,55 +627,6 @@ public sealed class ResponsePlanToSocketMessagesMapper
             final = true
         }))
     ];
-
-    public static IReadOnlyList<SocketReplyPlan> MapFallback(string transId,
-        IReadOnlyList<string> rules)
-    {
-        return
-        [
-            new SocketReplyPlan(JsonSerializer.Serialize(new
-            {
-                type = "LISTEN",
-                transID = transId,
-                data = new
-                {
-                    asr = new
-                    {
-                        confidence = 0.95,
-                        final = true,
-                        text = string.Empty
-                    },
-                    nlu = new
-                    {
-                        confidence = 0.95,
-                        intent = "heyJibo",
-                        rules,
-                        entities = new Dictionary<string, object?>()
-                    },
-                    match = new
-                    {
-                        intent = "heyJibo",
-                        rule = rules.FirstOrDefault() ?? string.Empty,
-                        score = 0.95,
-                        skillID = "@be/nimbus",
-                        onRobot = false,
-                        launch = true,
-                        cloudSkill = "chitchat-skill",
-                        skipSurprises = true
-                    }
-                }
-            })),
-            new SocketReplyPlan(JsonSerializer.Serialize(new
-            {
-                type = "EOS",
-                ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                msgID = CloudMessageIdFactory.CreateHubMessageId(),
-                transID = transId,
-                data = new { }
-            })),
-            new SocketReplyPlan(JsonSerializer.Serialize(BuildGenericFallbackSkillPayload(transId)), 75)
-        ];
-    }
 
     public static IReadOnlyList<SocketReplyPlan> MapNoInput(string transId, IReadOnlyList<string> rules) =>
         MapNoInput(transId, rules, final: true);
@@ -1361,52 +1317,6 @@ public sealed class ResponsePlanToSocketMessagesMapper
             : [];
     }
 
-    private static object BuildGenericFallbackSkillPayload(string transId)
-    {
-        return new
-        {
-            type = "SKILL_ACTION",
-            final = true,
-            ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            msgID = CloudMessageIdFactory.CreateHubMessageId(),
-            transID = transId,
-            data = new
-            {
-                skill = new
-                {
-                    id = "chitchat-skill"
-                },
-                action = new
-                {
-                    config = new
-                    {
-                        jcp = new
-                        {
-                            type = "SLIM",
-                            config = new
-                            {
-                                play = new
-                                {
-                                    esml =
-                                        "<speak><es cat='neutral' filter='!ssa-only, !sfx-only' endNeutral='true'>I heard you.</es></speak>",
-                                    meta = new
-                                    {
-                                        prompt_id = "RUNTIME_PROMPT",
-                                        prompt_sub_category = "AN",
-                                        mim_id = "runtime-chat",
-                                        mim_type = "announcement"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                analytics = new Dictionary<string, object?>(),
-                final = true
-            }
-        };
-    }
-
     private static object BuildCompletionOnlySkillPayload(string transId, string skillId)
     {
         return new
@@ -1474,8 +1384,7 @@ public sealed class ResponsePlanToSocketMessagesMapper
                 {
                     skillID = skillId,
                     onRobot = true,
-                    launch = true,
-                    skipSurprises = true
+                    launch = true
                 },
                 asr = new
                 {

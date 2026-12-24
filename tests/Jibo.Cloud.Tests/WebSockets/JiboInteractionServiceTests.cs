@@ -519,6 +519,23 @@ public sealed class JiboInteractionServiceTests
         Assert.Equal(expected, decision.IntentName);
     }
 
+    // The robot sends no looperID for a face it doesn't recognise, and its greetings skill then greets without a name.
+    [Fact]
+    public async Task BuildDecisionAsync_TriggerFromAnUnrecognisedFace_StillGreets()
+    {
+        var decision = await CreateService().BuildDecisionAsync(new TurnContext
+        {
+            Attributes = new Dictionary<string, object?>
+            {
+                ["messageType"] = "TRIGGER",
+                ["triggerSource"] = "NEW_ARRIVAL",
+                ["context"] = """{"runtime":{"perception":{"speaker":null,"peoplePresent":[{"id":"NOT_TRAINED"}]}}}"""
+            }
+        });
+
+        Assert.Equal(("proactive_greeting", "@be/greetings"), (decision.IntentName, decision.SkillName));
+    }
+
     private sealed class GreetedRobot(string robot, DateTimeOffset at) : IConversationHistory
     {
         public void Record(ConversationHistoryRecord record) { }
@@ -538,6 +555,8 @@ public sealed class JiboInteractionServiceTests
     [InlineData("merry christmas", "2026-12-25T12:00:00-05:00", "HolidayResponse", "Merry Christmas to you too")]
     [InlineData("merry christmas", "2026-12-20T12:00:00-05:00", "NotHoliday", "You too")]
     [InlineData("happy thanksgiving", "2026-07-27T12:00:00-04:00", "NotHoliday", "Thanksgiving")]
+    [InlineData("happy halloween", "2026-10-31T12:00:00-04:00", "HolidayResponse", "")]
+    [InlineData("happy easter", "2026-04-05T12:00:00-04:00", "HolidayResponse", "")]
     public async Task BuildDecisionAsync_HolidayGreetings_UseNotHolidayWhenClaimDoesNotMatchToday(
         string transcript,
         string localIsoTime,

@@ -185,7 +185,8 @@ internal static class JiboHolidayGreeting
 
     private static bool IsHolidayOnDate(HolidayRecord holiday, DateOnly date)
     {
-        if (!holiday.IsEnabled || string.Equals(holiday.Category, "birthday", StringComparison.OrdinalIgnoreCase))
+        // Switched-off days count: being off only stops Jibo bringing them up (greetings' ReactiveHolidayState).
+        if (string.Equals(holiday.Category, "birthday", StringComparison.OrdinalIgnoreCase))
             return false;
 
         if (holiday.Date == date) return true;

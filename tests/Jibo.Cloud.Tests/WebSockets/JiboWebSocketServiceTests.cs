@@ -99,12 +99,16 @@ public sealed class JiboWebSocketServiceTests
         model.Verify(m => m.TryCorrectAsync(heard, It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(accepted, session.LastIntent == "twerk");
         Assert.Equal(heard, session.LastTranscript);
-        Assert.Equal(accepted ? new[] { "EOS", "LISTEN", "SKILL_ACTION" } : new[] { "LISTEN", "EOS", "SKILL_ACTION" }, replies.Select(ReadReplyType));
+        Assert.Equal(accepted ? new[] { "EOS", "LISTEN", "SKILL_ACTION" } : new[] { "LISTEN", "EOS" }, replies.Select(ReadReplyType));
         using var listen = JsonDocument.Parse(Assert.Single(replies, reply => ReadReplyType(reply) == "LISTEN").Text!);
         var data = listen.RootElement.GetProperty("data");
         Assert.Equal(heard, data.GetProperty("asr").GetProperty("text").GetString());
-        Assert.Equal(accepted ? "chitchat-skill" : "@be/nimbus", data.GetProperty("match").GetProperty("skillID").GetString());
-        if (accepted) AssertTwerkPlaybackPayload(replies[2]);
+        if (accepted)
+        {
+            Assert.Equal("chitchat-skill", data.GetProperty("match").GetProperty("skillID").GetString());
+            AssertTwerkPlaybackPayload(replies[2]);
+        }
+        else Assert.Equal(JsonValueKind.Null, data.GetProperty("match").ValueKind);
         Assert.False(session.TurnState.AwaitingTurnCompletion);
     }
 
@@ -218,8 +222,7 @@ public sealed class JiboWebSocketServiceTests
             listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
         Assert.Equal("emotionQuery",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
-        Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises")
-            .GetBoolean());
+        Assert.False(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises").GetBoolean());
 
         using var eosPayload = JsonDocument.Parse(replies[1].Text!);
         Assert.True(eosPayload.RootElement.TryGetProperty("ts", out _));
@@ -317,8 +320,7 @@ public sealed class JiboWebSocketServiceTests
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
         Assert.Equal("cloud_version",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
-        Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises")
-            .GetBoolean());
+        Assert.False(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises").GetBoolean());
 
         using var skillPayload = JsonDocument.Parse(replies[2].Text!);
         var esml = skillPayload.RootElement
@@ -1479,23 +1481,11 @@ public sealed class JiboWebSocketServiceTests
             Binary = new byte[3000]
         });
 
-        Assert.Equal(3, replies.Count);
-        Assert.Equal("LISTEN", ReadReplyType(replies[0]));
-        Assert.Equal("EOS", ReadReplyType(replies[1]));
-        Assert.Equal("SKILL_ACTION", ReadReplyType(replies[2]));
-        Assert.Equal(75, replies[2].DelayMs);
-
+        // As a lone "Hey Jibo": the robot settles by itself, nothing is said.
+        Assert.Equal(["LISTEN", "EOS"], replies.Select(ReadReplyType));
         using var listenPayload = JsonDocument.Parse(replies[0].Text!);
-        Assert.Equal("heyJibo",
-            listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("intent").GetString());
-        Assert.Equal(string.Empty,
-            listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("text").GetString());
-        var match = listenPayload.RootElement.GetProperty("data").GetProperty("match");
-        Assert.Equal("@be/nimbus", match.GetProperty("skillID").GetString());
-        Assert.False(match.GetProperty("onRobot").GetBoolean());
-        Assert.Equal("chitchat-skill", match.GetProperty("cloudSkill").GetString());
-        Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises")
-            .GetBoolean());
+        Assert.Equal("SOS_TIMEOUT",
+            listenPayload.RootElement.GetProperty("data").GetProperty("asr").GetProperty("annotation").GetString());
     }
 
     [Fact]
@@ -1662,8 +1652,7 @@ public sealed class JiboWebSocketServiceTests
             listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skillID").GetString());
         Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("launch")
             .GetBoolean());
-        Assert.True(listenPayload.RootElement.GetProperty("data").GetProperty("match").GetProperty("skipSurprises")
-            .GetBoolean());
+        Assert.False(listenPayload.RootElement.GetProperty("data").GetProperty("match").TryGetProperty("skipSurprises", out _));
         Assert.Equal("timer",
             listenPayload.RootElement.GetProperty("data").GetProperty("nlu").GetProperty("entities")
                 .GetProperty("domain").GetString());
@@ -7231,13 +7220,7 @@ public sealed class JiboWebSocketServiceTests
             Binary = new byte[3000]
         });
 
-        Assert.Equal(3, finalReplies.Count);
-        Assert.Equal("LISTEN", ReadReplyType(finalReplies[0]));
-        Assert.Equal("EOS", ReadReplyType(finalReplies[1]));
-        Assert.Equal("SKILL_ACTION", ReadReplyType(finalReplies[2]));
-        Assert.Equal("heyJibo",
-            JsonDocument.Parse(finalReplies[0].Text!).RootElement.GetProperty("data").GetProperty("nlu")
-                .GetProperty("intent").GetString());
+        Assert.Equal(["LISTEN", "EOS"], finalReplies.Select(ReadReplyType));
     }
 
     [Fact]
@@ -7632,7 +7615,7 @@ public sealed class JiboWebSocketServiceTests
             sendStarted.TrySetResult();
             await releaseSend.Task.WaitAsync(ct);
             sent.Enqueue(reply);
-            if (ReadReplyType(reply) == "SKILL_ACTION") skillSent.TrySetResult();
+            if (ReadReplyType(reply) == (expectedIntent == "twerk" ? "SKILL_ACTION" : "EOS")) skillSent.TrySetResult();
         });
         try
         {
@@ -7653,7 +7636,7 @@ public sealed class JiboWebSocketServiceTests
             await skillSent.Task.WaitAsync(timeout.Token);
             Assert.Equal(1, stt.TranscriptionCount);
             Assert.Equal(expectedIntent, session.LastIntent);
-            Assert.Equal(expectedIntent == "twerk" ? new[] { "EOS", "LISTEN", "SKILL_ACTION" } : new[] { "LISTEN", "EOS", "SKILL_ACTION" }, sent.Select(ReadReplyType));
+            Assert.Equal(expectedIntent == "twerk" ? new[] { "EOS", "LISTEN", "SKILL_ACTION" } : new[] { "LISTEN", "EOS" }, sent.Select(ReadReplyType));
             using var listen = JsonDocument.Parse(Assert.Single(sent, reply => ReadReplyType(reply) == "LISTEN").Text!);
             Assert.False(string.IsNullOrWhiteSpace(listen.RootElement.GetProperty("data")
                 .GetProperty("asr").GetProperty("text").GetString()));

@@ -236,8 +236,6 @@ public sealed partial class JiboInteractionService
     {
         if (string.Equals(triggerSource, "SURPRISE", StringComparison.OrdinalIgnoreCase)) return false;
 
-        if (!presence.HasKnownIdentity) return false;
-
         // greetings_manifest.json GreetingsLaunchLast2Hours: no greeting of any kind on this robot, whoever it was for.
         // Some robots send no id; for those only the greeted person's own history below counts.
         if (!string.IsNullOrWhiteSpace(turn.DeviceId) &&
@@ -422,7 +420,8 @@ public sealed partial class JiboInteractionService
 
         var loopId = ReadTenantAttribute(turn, "loopId") ?? "openjibo-default-loop";
         var today = DateOnly.FromDateTime((referenceLocalTime ?? DateTimeOffset.UtcNow).LocalDateTime);
-        return JiboHolidayGreeting.GetTodaysHolidayNames(cloudStateStore.GetHolidays(loopId), today);
+        return JiboHolidayGreeting.GetTodaysHolidayNames(
+            OriginalHolidays.Merge(cloudStateStore.GetHolidays(loopId), today.Year, loopId), today);
     }
 
     private JiboInteractionDecision BuildPizzaDecision()

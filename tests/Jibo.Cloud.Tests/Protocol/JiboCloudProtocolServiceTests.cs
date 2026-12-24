@@ -3661,7 +3661,7 @@ public sealed class JiboCloudProtocolServiceTests
     {
         var store = new InMemoryCloudStateStore();
         store.UpsertHoliday(new HolidayRecord
-        { EventId = "test-holiday", LoopId = "loop-names", Name = name, Category = "holiday", Date = new DateOnly(2026, 5, 8), IsEnabled = true });
+        { EventId = "test-holiday", LoopId = "loop-names", Name = name, Category = "holiday", Date = new DateOnly(2026, 5, 8), IsEnabled = true, Source = "manual" });
 
         var result = await new JiboCloudProtocolService(store).DispatchAsync(new ProtocolEnvelope
         {
@@ -3688,7 +3688,14 @@ public sealed class JiboCloudProtocolServiceTests
         });
 
         using var payload = JsonDocument.Parse(result.BodyText);
-        Assert.NotEmpty(payload.RootElement.EnumerateArray());
+        var year = DateTime.UtcNow.AddHours(-12).Year;
+        var days = payload.RootElement.EnumerateArray().Where(day => day.GetProperty("isEnabled").GetBoolean())
+            .Select(day => (day.GetProperty("name").GetString(), day.GetProperty("date").GetString())).ToArray();
+        Assert.Contains(("Halloween", $"{year}-10-31"), days);
+        Assert.Contains(("New Year's Day", $"{year + 1}-01-01"), days);
+        // Never the day off in place of the day itself, and no religious day until someone switches it on.
+        Assert.Equal([$"{year}-07-04", $"{year + 1}-07-04"], days.Where(day => day.Item1 == "Independence Day").Select(day => day.Item2));
+        Assert.DoesNotContain(days, day => day.Item1 is "Easter" or "Ramadan" or "Hanukkah");
     }
 
     [Fact]

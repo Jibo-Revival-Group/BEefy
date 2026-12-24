@@ -1701,7 +1701,7 @@ public sealed class WebSocketTurnFinalizationService(
                     {
                         turnState.AwaitingTurnCompletion = false;
                         session.LastTranscript = string.Empty;
-                        session.LastIntent = "heyJibo";
+                        session.LastIntent = null;
                         session.LastListenType = "fallback";
                         await sink.RecordTurnDiagnosticAsync("auto_finalize_forced_fallback",
                             BuildTurnDiagnosticSnapshot(session, envelope, new Dictionary<string, object?>
@@ -1714,7 +1714,7 @@ public sealed class WebSocketTurnFinalizationService(
                                 ["lastSttError"] = turnState.LastSttError
                             }), cancellationToken);
                         var fallbackReplies = ResponsePlanToSocketMessagesMapper
-                            .MapFallback(turnState.TransId ?? session.LastTransId ?? string.Empty,
+                            .MapNoInput(turnState.TransId ?? session.LastTransId ?? string.Empty,
                                 turnState.ListenRules)
                             .Select(map => new WebSocketReply { Text = map.Text, DelayMs = map.DelayMs })
                             .ToArray();
@@ -1744,10 +1744,10 @@ public sealed class WebSocketTurnFinalizationService(
                     {
                         turnState.AwaitingTurnCompletion = false;
                         session.LastTranscript = string.Empty;
-                        session.LastIntent = "heyJibo";
+                        session.LastIntent = null;
                         session.LastListenType = "fallback";
                         var fallbackReplies = ResponsePlanToSocketMessagesMapper
-                            .MapFallback(turnState.TransId ?? session.LastTransId ?? string.Empty,
+                            .MapNoInput(turnState.TransId ?? session.LastTransId ?? string.Empty,
                                 turnState.ListenRules)
                             .Select(map => new WebSocketReply { Text = map.Text, DelayMs = map.DelayMs })
                             .ToArray();

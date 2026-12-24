@@ -30,19 +30,15 @@ public sealed class NoInputSocketMappingTests
         Assert.Equal(redirectToIdle ? 3 : 2, replies.Count);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FallbackAndNativeCompletion_CloseHubEnvelope(bool nativeCompletion)
+    [Fact]
+    public void NativeCompletion_ClosesHubEnvelope()
     {
-        var replies = nativeCompletion
-            ? ResponsePlanToSocketMessagesMapper.Map(new ResponsePlan
+        var replies = ResponsePlanToSocketMessagesMapper.Map(new ResponsePlan
             {
                 IntentName = "word_of_the_day",
                 Actions = { new InvokeNativeSkillAction { SkillName = "@be/word-of-the-day" } }
             }, new TurnContext { Attributes = new Dictionary<string, object?> { ["transID"] = "complete" } },
-                new CloudSession(), emitSkillActions: false)
-            : ResponsePlanToSocketMessagesMapper.MapFallback("complete", ["launch"]);
+            new CloudSession(), emitSkillActions: false);
         using var reply = JsonDocument.Parse(replies.Last().Text);
         Assert.Equal("SKILL_ACTION", reply.RootElement.GetProperty("type").GetString());
         // LhubClient ends its turn using the envelope flag. The existing nested
