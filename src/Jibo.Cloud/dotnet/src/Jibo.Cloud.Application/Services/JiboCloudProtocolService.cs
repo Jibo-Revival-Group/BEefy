@@ -1583,7 +1583,10 @@ public sealed partial class JiboCloudProtocolService(
         if (operation.Equals("ListHolidays", StringComparison.OrdinalIgnoreCase))
         {
             var loopId = ReadString(body, "loopId");
-            return ProtocolDispatchResult.Ok(stateStore.GetHolidays(loopId).Select(MapHoliday));
+            var stored = stateStore.GetHolidays(loopId);
+            // Half a day behind UTC, so New Year's Eve is still this year's in the Americas.
+            return ProtocolDispatchResult.Ok(OriginalHolidays
+                .Merge(stored, DateTime.UtcNow.AddHours(-12).Year, loopId ?? string.Empty).Select(MapHoliday));
         }
 
         if (operation.Equals("ListCommute", StringComparison.OrdinalIgnoreCase))

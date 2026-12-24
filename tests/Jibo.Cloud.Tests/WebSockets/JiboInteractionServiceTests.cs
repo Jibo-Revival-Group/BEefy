@@ -555,6 +555,8 @@ public sealed class JiboInteractionServiceTests
     [InlineData("merry christmas", "2026-12-25T12:00:00-05:00", "HolidayResponse", "Merry Christmas to you too")]
     [InlineData("merry christmas", "2026-12-20T12:00:00-05:00", "NotHoliday", "You too")]
     [InlineData("happy thanksgiving", "2026-07-27T12:00:00-04:00", "NotHoliday", "Thanksgiving")]
+    [InlineData("happy halloween", "2026-10-31T12:00:00-04:00", "HolidayResponse", "")]
+    [InlineData("happy easter", "2026-04-05T12:00:00-04:00", "HolidayResponse", "")]
     public async Task BuildDecisionAsync_HolidayGreetings_UseNotHolidayWhenClaimDoesNotMatchToday(
         string transcript,
         string localIsoTime,

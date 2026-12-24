@@ -420,7 +420,8 @@ public sealed partial class JiboInteractionService
 
         var loopId = ReadTenantAttribute(turn, "loopId") ?? "openjibo-default-loop";
         var today = DateOnly.FromDateTime((referenceLocalTime ?? DateTimeOffset.UtcNow).LocalDateTime);
-        return JiboHolidayGreeting.GetTodaysHolidayNames(cloudStateStore.GetHolidays(loopId), today);
+        return JiboHolidayGreeting.GetTodaysHolidayNames(
+            OriginalHolidays.Merge(cloudStateStore.GetHolidays(loopId), today.Year, loopId), today);
     }
 
     private JiboInteractionDecision BuildPizzaDecision()
