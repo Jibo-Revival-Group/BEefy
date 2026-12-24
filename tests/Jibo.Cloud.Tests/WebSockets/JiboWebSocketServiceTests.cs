@@ -10553,14 +10553,13 @@ public sealed class JiboWebSocketServiceTests
                 Assert.DoesNotContain("cat='news'", childEsml); // a weather remark may be "good news"
             }
             else if (childConfig.TryGetProperty("gui", out var gui) &&
-                     gui.GetProperty("data").GetString() != "views.commuteTraffic")
+                     !gui.GetProperty("data").GetString()!.StartsWith("views.commute", StringComparison.Ordinal))
             {
                 Assert.Fail("Only the weather and commute sections should attach a paused GUI view.");
             }
 
-            if (childEsml.Contains("news-stinger", StringComparison.OrdinalIgnoreCase) ||
-                childEsml.Contains("news-intro", StringComparison.OrdinalIgnoreCase) ||
-                stripped.Contains("news", StringComparison.OrdinalIgnoreCase))
+            if (i > 2 && (childEsml.Contains("cat='news'", StringComparison.Ordinal) ||
+                          stripped.Contains("news", StringComparison.OrdinalIgnoreCase)))
             {
                 sawNews = true;
                 Assert.True(childConfig.TryGetProperty("timeout", out var newsTimeout));
@@ -10575,10 +10574,8 @@ public sealed class JiboWebSocketServiceTests
                 Assert.False(childConfig.TryGetProperty("gui", out _),
                     "Calendar section should not attach a paused GUI view.");
             }
-            if (i == children.GetArrayLength() - 1 &&
-                (stripped.Contains("wraps up your report", StringComparison.OrdinalIgnoreCase) ||
-                 stripped.Contains("that's your report", StringComparison.OrdinalIgnoreCase) ||
-                 stripped.Contains("personal report", StringComparison.OrdinalIgnoreCase)))
+            if (i == children.GetArrayLength() - 1 && childConfig.GetProperty("play").GetProperty("meta")
+                    .GetProperty("prompt_id").GetString() == "PersonalReportoutro_AN_01")
                 sawOutro = true;
 
             Assert.DoesNotContain("And that's it.", stripped, StringComparison.OrdinalIgnoreCase);
