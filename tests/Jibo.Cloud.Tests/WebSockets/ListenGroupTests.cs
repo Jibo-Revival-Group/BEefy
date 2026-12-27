@@ -22,16 +22,16 @@ public sealed class ListenGroupTests
     private static readonly DateTimeOffset Start = DateTimeOffset.UtcNow.AddSeconds(-1);
 
     [Theory]
-    [InlineData("1 32 73", "3")]
-    [InlineData("1 32 73 103", "3 1")] // 103 is 102, 71 and 30 ms after the three before it
-    [InlineData("1 32 73 93", "4")]
-    [InlineData("0 80 120 140 150 155", "6")]
-    [InlineData("0 80 120 140 150 155 156", "6 1")]
-    [InlineData("0 2 4 7 10 76", "6")] // any window counts, however many robots already joined
-    [InlineData("0 2 4 7 10 76 79", "7")]
-    [InlineData("0 2 4 7 10 76 81", "6 1")]
-    [InlineData("0 80", "2")]
-    [InlineData("0 81", "1 1")]
+    [InlineData("3 96 219", "3")]
+    [InlineData("3 96 219 309", "3 1")] // 309 is 306, 213 and 90 ms after the three before it
+    [InlineData("3 96 219 279", "4")]
+    [InlineData("0 240 360 420 450 465", "6")]
+    [InlineData("0 240 360 420 450 465 466", "6 1")]
+    [InlineData("0 6 12 21 30 228", "6")] // any window counts, however many robots already joined
+    [InlineData("0 6 12 21 30 228 237", "7")]
+    [InlineData("0 6 12 21 30 228 244", "6 1")]
+    [InlineData("0 240", "2")]
+    [InlineData("0 241", "1 1")]
     public void StartsSplitIntoGroups(string startsMs, string sizes)
     {
         var starts = startsMs.Split(' ').Select(double.Parse).ToArray();
@@ -71,7 +71,7 @@ public sealed class ListenGroupTests
     {
         var home = new Harness();
         var group = new[] { home.Listen("a", 1, Room), home.Listen("b", 32, Room), home.Listen("c", 73, Room) };
-        var late = home.Listen("late", 103, Room);
+        var late = home.Listen("late", 303, Room);
         foreach (var robot in group.Append(late)) await home.Idle(robot);
         Assert.Equal(2, home.Transcribed.Count);
         Assert.Equal("words of late", home.Heard(late));

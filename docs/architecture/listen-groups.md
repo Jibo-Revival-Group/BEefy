@@ -5,7 +5,7 @@ When at least three robots behind one IP hear the same "Hey Jibo", BEefy transcr
 ## Flow
 
 1. `ListenGroups.Join` notes the start of every hotphrase listen (`LISTEN` with `hotphrase: true` and a launch rule) with its IP and robot (the MAC that ends the transId). Menu, typed and skill follow-up listens never join.
-2. When the first robot's speech ends, starts on that IP are sorted and split into groups. A robot joins when it started within 80 ms of the 1st robot, or 40 ms of the 2nd, 20 ms of the 3rd, 10 ms of the 4th, or 5 ms of the 5th. Under three robots nothing else runs, so one- and two-robot homes have no added delay.
+2. When the first robot's speech ends, starts on that IP are sorted and split into groups. A robot joins when it started within 240 ms of the 1st robot, or 120 ms of the 2nd, 60 ms of the 3rd, 30 ms of the 4th, or 15 ms of the 5th. Under three robots nothing else runs, so one- and two-robot homes have no added delay.
 3. `ListenGroupAudio` picks the clearest recording (speech above the room's noise) that at least two others match. The other robots of the group then end their turn on the next 50 ms tick with the shared text.
 4. Anything else (different speech, too few matches, a disconnect, an empty result, more than 4 s) falls back to the robot's own transcription.
 
@@ -34,4 +34,4 @@ Same-speech check on 100 rooms not used for tuning: 1 of 10,843 unrelated pairs 
 
 - `Enabled` (default `true`): `false` turns the feature off.
 - `MinimumRobots` (default 3).
-- `WindowsMs` (default `[80, 40, 20, 10, 5]`): start windows measured from the group's 1st, 2nd, ... robot.
+- `WindowsMs` (default `[240, 120, 60, 30, 15]`): start windows measured from the group's 1st, 2nd, ... robot.

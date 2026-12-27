@@ -12,5 +12,5 @@ public sealed class ListenGroupingOptions
     /// </summary>
     public int[]? WindowsMs { get; set; }
 
-    public static readonly int[] DefaultWindowsMs = [80, 40, 20, 10, 5];
+    public static readonly int[] DefaultWindowsMs = [240, 120, 60, 30, 15];
 }
