@@ -21,7 +21,8 @@ public sealed class WebSocketTurnFinalizationService(
     ITransportMetrics? transportMetrics = null,
     ListenEndpointingOptions? listenEndpointingOptions = null,
     IIncrementalSttSessionFactory? incrementalSttSessionFactory = null,
-    INluClassifier? nluClassifier = null
+    INluClassifier? nluClassifier = null,
+    ListenGroups? listenGroups = null
 )
 {
     private readonly ITransportMetrics _metrics = transportMetrics ?? NullTransportMetrics.Instance;
@@ -788,6 +789,8 @@ public sealed class WebSocketTurnFinalizationService(
         var turn = ProtocolToTurnContextMapper.MapListenMessage(envelope, session, "LISTEN");
         session.TurnState.AwaitingTurnCompletion = true;
         session.TurnState.ListenOpenedUtc ??= DateTimeOffset.UtcNow;
+        if (turnState.ListenHotphrase && IsHotphraseLaunchListen(turnState))
+            listenGroups?.Join(envelope.RemoteIp, session, session.TurnState.ListenOpenedUtc.Value);
         session.TurnState.OrphanAudioWithoutListenSinceUtc = null;
         UpdateGlsmPhaseMarker(session);
         logger.LogDebug("Listen setup exit session={SessionId} transId={TransId} awaiting={Awaiting}",
@@ -928,15 +931,17 @@ public sealed class WebSocketTurnFinalizationService(
             turn.Attributes["remoteIncrementalSttSession"] = remoteSession;
 
         ISttStrategy? strategy;
+        SttResult? shared;
         try
         {
-            strategy = await sttStrategySelector.SelectAsync(turn, cancellationToken);
+            shared = listenGroups is null ? null : await listenGroups.TranscribeAsync(session, cancellationToken);
+            strategy = shared is null ? await sttStrategySelector.SelectAsync(turn, cancellationToken) : null;
             logger.LogDebug(
                 "Resolve transcript selected strategy session={SessionId} turnId={TurnId} strategy={Strategy}",
                 session.SessionId,
                 turn.TurnId,
                 strategy?.Name);
-            if (strategy is null)
+            if (strategy is null && shared is null)
             {
                 RecordPhase("unavailable");
                 return turn;
@@ -967,7 +972,7 @@ public sealed class WebSocketTurnFinalizationService(
         try
         {
             SttResult sttResult;
-            try { sttResult = await strategy.TranscribeAsync(turn, cancellationToken); }
+            try { sttResult = shared ?? await strategy!.TranscribeAsync(turn, cancellationToken); }
             finally { turn.Attributes.Remove("remoteIncrementalSttSession"); }
             session.TurnState.LastSttError = null;
             session.TurnState.LastSttErrorUtc = null;
@@ -2380,6 +2385,8 @@ public sealed class WebSocketTurnFinalizationService(
         if (turnState.AutoFinalizeBlockedUntilUtc.HasValue &&
             turnState.AutoFinalizeBlockedUntilUtc.Value > DateTimeOffset.UtcNow)
             return false;
+
+        if (turnState.AwaitingTurnCompletion && listenGroups?.HasSharedResult(session) == true) return true;
 
         var now = DateTimeOffset.UtcNow;
         var turnAge = turnState.FirstAudioReceivedUtc.HasValue

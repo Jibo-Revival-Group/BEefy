@@ -9,7 +9,7 @@ internal static class OggOpusPcmDecoder
 {
     private const int TargetSampleRate = 16000;
 
-    internal static float[] DecodeTo16kMono(IReadOnlyList<byte[]> frames)
+    internal static float[] DecodeTo16kMono(IReadOnlyList<byte[]> frames, int maxSamples = int.MaxValue)
     {
         var packets = OggOpusAudioNormalizer.EnumerateOpusPacketPayloads(frames).ToArray();
         if (packets.Length == 0)
@@ -22,6 +22,8 @@ internal static class OggOpusPcmDecoder
 
         foreach (var packet in packets)
         {
+            if (pcm16k.Count >= maxSamples)
+                break;
             if (packet.Length == 0)
                 continue;
 

@@ -60,6 +60,7 @@ public sealed class WebSocketRequestCoordinatorTests
 
         Assert.True(socket.Accepted);
         Assert.Equal(WebSocketState.Closed, socket.State);
+        Assert.Equal("10.0.0.81", telemetrySink.RemoteIp);
     }
 
     [Fact]
@@ -395,6 +396,8 @@ public sealed class WebSocketRequestCoordinatorTests
 
         public string? LastConnectionId { get; private set; }
 
+        public string? RemoteIp { get; private set; }
+
         public CloudSession? ClosedSession { get; private set; }
 
         public bool ClosedWithCanceledToken { get; private set; }
@@ -403,6 +406,7 @@ public sealed class WebSocketRequestCoordinatorTests
             CancellationToken cancellationToken = default)
         {
             Events.Add("opened");
+            RemoteIp = envelope.RemoteIp;
             FirstConnectionId ??= envelope.ConnectionId;
             LastConnectionId = envelope.ConnectionId;
             return Task.CompletedTask;

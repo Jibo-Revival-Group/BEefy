@@ -7,6 +7,7 @@ public sealed class WebSocketMessageEnvelope
     public string Path { get; init; } = "/";
     public string Kind { get; init; } = "unknown";
     public string? Token { get; init; }
+    public string? RemoteIp { get; init; }
     public string? Text { get; init; }
     public byte[]? Binary { get; init; }
     public bool IsBinary => Binary is { Length: > 0 };

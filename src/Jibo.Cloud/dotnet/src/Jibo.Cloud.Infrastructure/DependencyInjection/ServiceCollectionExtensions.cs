@@ -35,6 +35,7 @@ public static class ServiceCollectionExtensions
     {
         var sttOptions = new BufferedAudioSttOptions();
         var listenEndpointingOptions = new ListenEndpointingOptions();
+        var listenGroupingOptions = new ListenGroupingOptions();
         var asrCorrectionOptions = new AsrCorrectionOptions();
         var speechTranslationOptions = new SpeechTranslationOptions();
         var beefyErOptions = new BeefyErOptions();
@@ -45,6 +46,7 @@ public static class ServiceCollectionExtensions
             services.Configure<TurnTelemetryOptions>(configuration.GetSection("OpenJibo:TurnTelemetry"));
             configuration.GetSection("OpenJibo:Stt").Bind(sttOptions);
             configuration.GetSection("OpenJibo:Listen").Bind(listenEndpointingOptions);
+            configuration.GetSection("OpenJibo:Listen:Grouping").Bind(listenGroupingOptions);
             configuration.GetSection("OpenJibo:Stt:Correction").Bind(asrCorrectionOptions);
             configuration.GetSection("OpenJibo:SpeechTranslation").Bind(speechTranslationOptions);
             configuration.GetSection("OpenJibo:Stt:BeefyEr").Bind(beefyErOptions);
@@ -378,6 +380,12 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<WhisperServerBufferedAudioSttStrategy>());
         services.AddSingleton<ISttStrategy>(provider => provider.GetRequiredService<LocalWhisperCppBufferedAudioSttStrategy>());
         services.AddSingleton<ISttStrategySelector, DefaultSttStrategySelector>();
+        if (listenGroupingOptions.Enabled)
+        {
+            services.AddSingleton(listenGroupingOptions);
+            services.AddSingleton<IListenGroupAudio, ListenGroupAudio>();
+            services.AddSingleton<ListenGroups>();
+        }
         services.AddSingleton<IWebSocketTelemetrySink, FileWebSocketTelemetrySink>();
         services.AddSingleton<ITransportMetrics, TransportMetrics>();
         services.AddSingleton<IProtocolTelemetrySink, FileProtocolTelemetrySink>();

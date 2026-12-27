@@ -532,6 +532,7 @@ internal sealed class WebSocketRequestCoordinator(
             Path = RequestLogSanitizer.RedactWebSocketPath(kind, context.Request.Path),
             Kind = kind,
             Token = token,
+            RemoteIp = context.Connection.RemoteIpAddress?.ToString(),
             Text = text,
             Binary = binary
         };

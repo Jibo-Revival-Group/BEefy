@@ -144,6 +144,9 @@ internal static class AdminConfigDescriptorRegistry
         new("OpenJibo:Listen:DefaultMaxUtteranceSeconds", "Speech", "Default max utterance (s)",
             "Fallback Rule3 max utterance when the robot omits maxSpeechTimeout.",
             AdminConfigValueType.Number, "20", false, true),
+        new("OpenJibo:Listen:Grouping:Enabled", "Speech", "Share speech between nearby robots",
+            "When 3 or more robots on one network hear the same Hey Jibo, transcribe the clearest recording once for all of them.",
+            AdminConfigValueType.Boolean, "true", false, true),
 
         new("OpenJibo:Logging:MinimumLevel", "Logging", "Minimum log level",
             "Verbose, Debug, Information, Warning, Error, or Fatal.",
