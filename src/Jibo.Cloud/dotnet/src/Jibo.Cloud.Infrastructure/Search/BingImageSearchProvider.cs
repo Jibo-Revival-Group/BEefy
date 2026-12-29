@@ -8,7 +8,7 @@ namespace Jibo.Cloud.Infrastructure.Search;
 /// <summary>
 /// "Show me a picture of ___": the top Bing Images result with SafeSearch on Strict. Google Images only answers
 /// browsers that run JavaScript, and its search API takes no new customers. The picture is Bing's own thumbnail
-/// copy, cropped to the 1280x720 face: plain http and CORS-open, which the robot's old browser needs.
+/// copy, whole, with black bars to fill the 1280x720 face (cropping cut off heads): plain http and CORS-open, which the robot's old browser needs.
 /// </summary>
 public sealed class BingImageSearchProvider(HttpClient httpClient, ILogger<BingImageSearchProvider> logger) : IImageSearchProvider
 {
@@ -37,6 +37,6 @@ public sealed class BingImageSearchProvider(HttpClient httpClient, ILogger<BingI
     }
 
     internal static string? Pick(string html) => Thumbnail.Match(html) is { Success: true } match
-        ? $"http://{match.Groups[1].Value}/th?id={WebUtility.UrlEncode(match.Groups[2].Value)}&w=1280&h=720&c=7&rs=1&pid=1.7"
+        ? $"http://{match.Groups[1].Value}/th?id={WebUtility.UrlEncode(match.Groups[2].Value)}&w=1280&h=720&c=0&pcl=000000&rs=1&pid=1.7"
         : null;
 }
