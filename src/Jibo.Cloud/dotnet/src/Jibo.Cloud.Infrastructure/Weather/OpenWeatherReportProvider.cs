@@ -131,40 +131,79 @@ public sealed class OpenWeatherReportProvider(
         var geocodeCacheKey = NormalizeLocationQueryForCache(query);
         if (TryGetCachedValue(_geocodeCache, geocodeCacheKey, out var cachedLocation)) return cachedLocation;
 
+        LocationPoint? found = null;
+        foreach (var (place, city, region) in PlaceSearches(query))
+        {
+            found = await SearchPlaceAsync(place, city, region, cancellationToken);
+            if (found is not null) break;
+        }
+
+        SetCachedValue(_geocodeCache, geocodeCacheKey, found, found is null ? options.FailureCacheTtlSeconds : options.GeocodeCacheTtlSeconds);
+        return found;
+    }
+
+    private static readonly Dictionary<string, string> Regions = new[]
+        {
+            ("US", "Alabama,Alaska,Arizona,Arkansas,California,Colorado,Connecticut,Delaware,Florida,Georgia,Hawaii,Idaho,Illinois,Indiana,Iowa,Kansas,Kentucky,Louisiana,Maine,Maryland,Massachusetts,Michigan,Minnesota,Mississippi,Missouri,Montana,Nebraska,Nevada,New Hampshire,New Jersey,New Mexico,New York,North Carolina,North Dakota,Ohio,Oklahoma,Oregon,Pennsylvania,Rhode Island,South Carolina,South Dakota,Tennessee,Texas,Utah,Vermont,Virginia,Washington,West Virginia,Wisconsin,Wyoming"),
+            ("CA", "Alberta,British Columbia,Manitoba,New Brunswick,Newfoundland and Labrador,Nova Scotia,Ontario,Prince Edward Island,Quebec,Saskatchewan")
+        }
+        .SelectMany(country => country.Item2.Split(',').Select(region => (region, country.Item1)))
+        .ToDictionary(item => item.region, item => item.Item2, StringComparer.OrdinalIgnoreCase);
+
+    // Speech has no commas, and OpenWeather needs them: "richmond virginia" finds nothing and "portland maine" finds Oregon.
+    // City and region are set when the answer must be that city in that region ("port washington" is not Port Angeles, Washington).
+    private static IEnumerable<(string Place, string? City, string? Region)> PlaceSearches(string query)
+    {
+        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (query.Contains(',') || words.Length < 2)
+        {
+            yield return (query, null, null);
+            yield break;
+        }
+
+        string Join(Range range) => string.Join(' ', words[range]);
+        for (var count = Math.Min(3, words.Length - 1); count > 0; count--)
+            if (Regions.TryGetValue(Join(^count..), out var country))
+            {
+                yield return ($"{Join(..^count)}, {Join(^count..)}, {country}", Join(..^count), Join(^count..));
+                break;
+            }
+
+        yield return (query, null, null);
+        for (var count = 1; count <= Math.Min(2, words.Length - 1); count++)
+            yield return ($"{Join(..^count)}, {Join(^count..)}", null, null);
+    }
+
+    private async Task<LocationPoint?> SearchPlaceAsync(string place, string? city, string? region, CancellationToken cancellationToken)
+    {
         var geocodeUri = BuildRequestUri(
             "/geo/1.0/direct",
-            ("q", query),
+            ("q", place),
             ("limit", "1"),
             ("appid", options.ApiKey!));
         using var response = await httpClient.GetAsync(geocodeUri, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            SetCachedValue(_geocodeCache, geocodeCacheKey, null, options.FailureCacheTtlSeconds);
-            return null;
-        }
+        if (!response.IsSuccessStatusCode) return null;
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         if (document.RootElement.ValueKind != JsonValueKind.Array ||
             document.RootElement.GetArrayLength() == 0)
-        {
-            SetCachedValue(_geocodeCache, geocodeCacheKey, null, options.FailureCacheTtlSeconds);
             return null;
-        }
 
         var location = document.RootElement[0];
-        if (!TryReadDouble(location, "lat", out var latitude) ||
-            !TryReadDouble(location, "lon", out var longitude))
-        {
-            SetCachedValue(_geocodeCache, geocodeCacheKey, null, options.FailureCacheTtlSeconds);
+        if (region is not null &&
+            (!string.Equals(ReadNonEmptyString(location, "state"), region, StringComparison.OrdinalIgnoreCase) ||
+             PlainName(ReadNonEmptyString(location, "name")) != PlainName(city)))
             return null;
-        }
 
-        var displayName = BuildLocationDisplayName(location);
-        var resolvedLocation = new LocationPoint(latitude, longitude, displayName);
-        SetCachedValue(_geocodeCache, geocodeCacheKey, resolvedLocation, options.GeocodeCacheTtlSeconds);
-        return resolvedLocation;
+        return TryReadDouble(location, "lat", out var latitude) && TryReadDouble(location, "lon", out var longitude)
+            ? new LocationPoint(latitude, longitude, BuildLocationDisplayName(location))
+            : null;
     }
+
+    // "St. Louis" and "saint louis" are the same place.
+    private static string PlainName(string? name) =>
+        string.Concat($" {name} ".ToLowerInvariant().Replace(" saint ", " st ").Where(char.IsLetter));
 
     private async Task<WeatherReportSnapshot?> GetOneCallWeatherAsync(
         LocationPoint location,

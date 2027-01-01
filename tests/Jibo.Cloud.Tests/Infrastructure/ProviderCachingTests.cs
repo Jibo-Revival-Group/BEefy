@@ -57,6 +57,44 @@ public sealed class ProviderCachingTests
         Assert.Equal(1, handler.GetCallCount("/data/3.0/onecall"));
     }
 
+    // What OpenWeather's place search really answered on 2027-01-01.
+    [Theory]
+    [InlineData("Richmond Virginia", "Richmond, Virginia, US")]
+    [InlineData("Portland Maine", "Portland, Maine, US")]
+    [InlineData("Saint Louis Missouri", "St. Louis, Missouri, US")]
+    [InlineData("Charleston West Virginia", "Charleston, West Virginia, US")]
+    [InlineData("Port Washington", "Port Washington, New York, US")]
+    [InlineData("Tbilisi Georgia", "Tbilisi, GE")]
+    [InlineData("Auckland New Zealand", "Auckland, Auckland, NZ")]
+    [InlineData("Chicago", "Chicago, Illinois, US")]
+    [InlineData("Nowhere Atall", null)]
+    public async Task OpenWeatherReportProvider_FindsPlacesSaidWithoutCommas(string said, string? expected)
+    {
+        var places = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Richmond, Virginia, US"] = "Richmond|Virginia|US", ["Portland Maine"] = "Portland|Oregon|US", ["Portland, Maine, US"] = "Portland|Maine|US",
+            ["Saint Louis, Missouri, US"] = "St. Louis|Missouri|US", ["Charleston, West Virginia, US"] = "Charleston|West Virginia|US",
+            ["Port, Washington, US"] = "Port Angeles|Washington|US", ["Port Washington"] = "Port Washington|New York|US",
+            ["Tbilisi, Georgia"] = "Tbilisi||GE", ["Auckland, New Zealand"] = "Auckland|Auckland|NZ", ["Chicago"] = "Chicago|Illinois|US"
+        };
+        var handler = new CountingHttpMessageHandler(message =>
+        {
+            if (message.RequestUri!.AbsolutePath == "/data/2.5/weather")
+                return JsonResponse("""{"main":{"temp":50},"weather":[{"main":"Clear","description":"clear sky"}]}""");
+            if (message.RequestUri.AbsolutePath != "/geo/1.0/direct") return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            var asked = Uri.UnescapeDataString(message.RequestUri.Query.Split("q=")[1].Split('&')[0]);
+            if (!places.TryGetValue(asked, out var place)) return JsonResponse("[]");
+            var parts = place.Split('|');
+            return JsonResponse($$"""[{"name":"{{parts[0]}}","state":"{{parts[1]}}","country":"{{parts[2]}}","lat":1,"lon":2}]""");
+        });
+        var provider = new OpenWeatherReportProvider(new HttpClient(handler), new OpenWeatherOptions { ApiKey = "test-key" },
+            NullLogger<OpenWeatherReportProvider>.Instance);
+
+        var report = await provider.GetReportAsync(new WeatherReportRequest(said, null, null, false, false, 0));
+
+        Assert.Equal(expected, report?.LocationName);
+    }
+
     [Fact]
     public async Task OpenWeatherReportProvider_ReadsYesterdayOnce()
     {
